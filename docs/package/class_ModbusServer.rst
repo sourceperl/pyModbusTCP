@@ -36,8 +36,11 @@ Data store
 .. autoclass:: RequestContext
    :members:
 
-The ``client`` of a request context is a ``ModbusServer.ClientInfo``: ``client.address`` is the IP address of the
-client (str), ``client.port`` its TCP port (int).
+.. autoclass:: ClientInfo
+   :members:
+
+A test of a store wrapper (like the check function of a :class:`Guard`) builds its own context:
+``RequestContext(client=ClientInfo('192.168.1.10', 50000), unit_id=1, function_code=0x06)``.
 
 Change notifications
 --------------------

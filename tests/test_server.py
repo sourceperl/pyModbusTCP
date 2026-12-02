@@ -1658,6 +1658,15 @@ def test_flag_arguments() -> None:
                 raise AssertionError(f'{name}={value!r} accepted')
 
 
+def test_client_info_exported() -> None:
+    """ClientInfo (the client of a RequestContext) is imported from pyModbusTCP.server, for the tests of a wrapper."""
+    from pyModbusTCP.server import ClientInfo, RequestContext, session
+    assert ClientInfo is session.ClientInfo is ModbusServer.ClientInfo
+    ctx = RequestContext(client=ClientInfo('192.168.1.10', 50000), unit_id=1, function_code=0x06)
+    assert (ctx.client.address, ctx.client.port) == ('192.168.1.10', 50000)
+    assert isinstance(RequestContext().client, ClientInfo)
+
+
 def test_removed_names_of_0_3() -> None:
     """DataBank and DataHandler (0.3.x) give an ImportError that names the replacement and the migration guide."""
     from pyModbusTCP import server

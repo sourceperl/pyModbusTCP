@@ -20,6 +20,7 @@ from pyModbusTCP.server import (
     STANDARD_FUNCTIONS,
     AccessControl,
     ChangeEvent,
+    ClientInfo,
     Guard,
     IllegalDataAddress,
     IllegalFunction,
@@ -33,7 +34,6 @@ from pyModbusTCP.server import (
     Space,
     StoreWrapper,
 )
-from pyModbusTCP.server.session import ClientInfo
 from pyModbusTCP.server.store import _MemoryTransaction
 from pyModbusTCP.utils import _to_bool_list
 

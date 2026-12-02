@@ -10,7 +10,8 @@ The server is split in modules, but everything is imported from here (``from pyM
 - device_id: DeviceIdentification, objects of the read device identification function
 - _transport: TCP layer (threaded TCP server, per connection request handler)
 - _validators: checks of the ModbusServer constructor arguments
-- session, frames: containers for the session data and the Modbus/TCP frames (MBAP, PDU)
+- session, frames: containers for the session data (ClientInfo: the client of a request) and the Modbus/TCP
+  frames (MBAP, PDU)
 """
 
 from typing import NoReturn
@@ -29,6 +30,7 @@ from .errors import (
 )
 from .functions import STANDARD_FUNCTIONS, FunctionHandler, Request
 from .modbus_server import ModbusServer
+from .session import ClientInfo
 from .store import (
     AppAccess,
     Change,
@@ -44,7 +46,7 @@ from .store import (
 )
 from .wrappers import AccessControl, Guard, ReadOnly, StoreWrapper
 
-__all__ = ['STANDARD_FUNCTIONS', 'AccessControl', 'AppAccess', 'Change', 'ChangeEvent', 'DataStore',
+__all__ = ['STANDARD_FUNCTIONS', 'AccessControl', 'AppAccess', 'Change', 'ChangeEvent', 'ClientInfo', 'DataStore',
            'DeviceIdentification', 'FunctionHandler', 'GatewayPathUnavailable', 'GatewayTargetFailed', 'Guard',
            'IllegalDataAddress', 'IllegalDataValue', 'IllegalFunction', 'MemoryStore', 'ModbusException',
            'ModbusServer', 'ReadOnly', 'RegistersAccess', 'Request', 'RequestContext', 'SlaveDeviceBusy',

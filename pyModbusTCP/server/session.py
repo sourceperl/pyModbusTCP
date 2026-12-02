@@ -6,7 +6,11 @@ from .frames import Frame
 
 
 class ClientInfo:
-    """ Container class for client information """
+    """The client of a request: its IP address and TCP port (the client of a RequestContext).
+
+    :param address: IP address of the client (an IPv4-mapped client is given in IPv4 form)
+    :param port: TCP port of the client
+    """
 
     def __init__(self, address: str = '', port: int = 0) -> None:
         self.address = address

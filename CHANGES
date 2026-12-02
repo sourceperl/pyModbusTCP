@@ -68,7 +68,8 @@ Revision history for pyModbusTCP
     - server: transactions (every request is atomic), access rules (ReadOnly, AccessControl, Guard), one store per unit
       id, read_only, allowed_hosts, ipv6_host_prefix; the settings are properties that apply at once to a running
       server. A space of MemoryStore can start at any address (MemoryStore(0, holding_registers=range(40_000,
-      41_000)), MemoryStore.addresses()); a ChangeEvent gives the ranges written (writes) and the changes.
+      41_000)), MemoryStore.addresses()); a ChangeEvent gives the ranges written (writes) and the changes;
+      ClientInfo (the client of a RequestContext) is imported from pyModbusTCP.server, for the tests of a wrapper.
     - codec: Codec(DataType, ByteOrder) for 16/32/64 bits integers and IEEE floats, for the client and the store.
     - client: context manager, timeout for the whole request, broadcast (unit id 0), connect retries with backoff
       (connect_retries, connect_retry_delay).
@@ -133,7 +134,7 @@ Revision history for pyModbusTCP
     - mbtcp-rtu2tcp: the response of a standard function must be consistent with its request (security).
     - server: allowed_hosts checked again at the start of a session, order of the threaded change events, a
       BaseException in a threaded listener, the wildcard address on Python 3.12.0 to 3.12.3; ImportError with the
-      migration guide for DataBank and DataHandler.
+      migration guide for DataBank and DataHandler; ClientInfo exported by pyModbusTCP.server.
     - client: close() drops the replies not read yet (FIN instead of RST); mbtcp-rtu-scan: byte count of a response.
     - logs: the count of a rate limited message is logged at the end of its interval, and at the stop.
     - constants: function codes 0x07, 0x0B, 0x0C, 0x11, 0x14 and 0x18; utils: valid_host() and IPv4-mapped
