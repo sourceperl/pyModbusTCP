@@ -172,7 +172,7 @@ from ..constants import (
     MB_EXCEPT_ERR,
     MODBUS_PORT,
 )
-from ..server._common import LogThrottle
+from ..server._common import LogThrottle, flush_log_throttles
 from ._rtu import (
     BROADCAST_ADDRESS,
     MAX_RTU_FRAME,
@@ -298,6 +298,8 @@ class SlaveSerialWorkerModel(SerialLink):
             except Exception:  # noqa: BLE001
                 # safety net: the worker must survive
                 self._error_log.event('Unexpected error in serial worker: %(count)d error(s)', exc_info=True)
+        # the events counted by the rate limited logs, not logged yet
+        flush_log_throttles(self)
 
 
 @dataclass
@@ -355,6 +357,8 @@ class RtuToTcpWorker(SlaveSerialWorkerModel):
             if self._relay_thread is not None:
                 # the broadcasts still waiting are sent before the stop, each one ends within the timeout of the client
                 self._relay_thread.join((BROADCAST_BACKLOG + 1) * self.mbus_cli.timeout + 1.0)
+            # the events of the relay thread too (dropped broadcasts, invalid responses)
+            flush_log_throttles(self)
 
     @property
     def relay_running(self) -> bool:

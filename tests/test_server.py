@@ -27,7 +27,7 @@ from pyModbusTCP.server import (
     RequestContext,
     Space,
 )
-from pyModbusTCP.server._common import LogThrottle
+from pyModbusTCP.server._common import LogThrottle, flush_log_throttles
 
 
 class TestModbusServer(unittest.TestCase):
@@ -1180,7 +1180,7 @@ class TestModbusServerSpecFrames(unittest.TestCase):
         self.server.functions[0x43] = lambda req: cast(bytes, None)
         for pdu in ('41 00', '42 00', '43 00'):
             # the errors of user code are logged once per 10 s at most: a new interval for each one
-            self.server._handler_error_log._last_time = None
+            self.server._handler_error_log._next_time = 0.0
             with self.subTest(pdu), self.assertLogs('pyModbusTCP.server', level='ERROR'):
                 self.assertEqual(self.exchange(pdu), f'{bytes.fromhex(pdu)[0] | 0x80:02x}04')
         self.assertEqual(self.exchange('03 0000 0001'), '03020000')
@@ -1879,17 +1879,113 @@ class TestLogThrottle(unittest.TestCase):
                 throttle.event('refused from %(host)s: %(count)d', host='x')
             self.assertEqual([r.getMessage() for r in logs.records], ['refused from 100%: 1'])
             # after the interval: the count of the events since the last message, here at the start
-            assert throttle._last_time is not None
-            throttle._last_time -= throttle.interval
+            throttle._next_time -= throttle.interval
             throttle.event('%(count)d event(s) (limit %(limit)d, last from %(host)s)', limit=16, host='y')
             # no field but the count
-            throttle._last_time -= throttle.interval
+            throttle._next_time -= throttle.interval
             throttle.event('%(count)d event(s)')
         self.assertEqual([r.getMessage() for r in logs.records[1:]],
                          ['5 event(s) (limit 16, last from y)', '1 event(s)'])
         # count is the number of events, never a field: refused at once, even when the message would not be logged
         with self.assertRaisesRegex(TypeError, 'count'):
             throttle.event('%(count)d event(s)', count=3)
+
+    def test_end_of_burst(self) -> None:
+        """The events of a burst that stops are logged at the end of the interval, without another event."""
+        # an interval long enough for the burst, even on a slow CI runner
+        throttle = LogThrottle(self.log, interval=0.5)
+        with self.assertLogs(self.log, level='WARNING') as logs:
+            for i in range(500):
+                throttle.event('%(count)d connection(s) refused (last from %(host)s)', host=f'10.0.0.{i % 250}')
+            # a single timer for the whole burst
+            timer = throttle._timer
+            assert timer is not None
+            timer.join(2.0)
+            self.assertFalse(timer.is_alive())
+        self.assertEqual([r.getMessage() for r in logs.records],
+                         ['1 connection(s) refused (last from 10.0.0.0)',
+                          '499 connection(s) refused (last from 10.0.0.249)'])
+        self.assertIsNone(throttle._timer)
+        # an event right after the summary is in a new interval: counted, then logged by its own timer
+        with self.assertLogs(self.log, level='WARNING') as logs:
+            throttle.event('%(count)d event(s)')
+            timer = throttle._timer
+            assert timer is not None
+            timer.join(2.0)
+        self.assertEqual([r.getMessage() for r in logs.records], ['1 event(s)'])
+
+    def test_end_of_interval_after_a_logged_event(self) -> None:
+        """An event after the interval logs the pending count itself: the timer then logs nothing more."""
+        throttle = LogThrottle(self.log, interval=0.2)
+        with self.assertLogs(self.log, level='WARNING') as logs:
+            throttle.event('%(count)d event(s)')
+            throttle.event('%(count)d event(s)')
+            timer = throttle._timer
+            assert timer is not None
+            throttle._next_time -= throttle.interval
+            throttle.event('%(count)d event(s)')
+            timer.join(2.0)
+        self.assertEqual([r.getMessage() for r in logs.records], ['1 event(s)', '2 event(s)'])
+
+    def test_exc_info_end_of_interval(self) -> None:
+        """The message at the end of an interval has no traceback (the exception is gone)."""
+        throttle = LogThrottle(self.log, level=logging.ERROR, interval=0.2)
+        with self.assertLogs(self.log, level='ERROR') as logs:
+            for _ in range(3):
+                try:
+                    raise RuntimeError('boom')
+                except RuntimeError:
+                    throttle.event('error in handler (%(count)d in total)', exc_info=True)
+            timer = throttle._timer
+            assert timer is not None
+            timer.join(2.0)
+        self.assertEqual([r.getMessage() for r in logs.records],
+                         ['error in handler (1 in total)', 'error in handler (2 in total)'])
+        self.assertIsNotNone(logs.records[0].exc_info)
+        self.assertFalse(logs.records[1].exc_info)  # no traceback
+
+    def test_flush_at_stop(self) -> None:
+        """flush() logs the pending events at once and cancels the timer (an owner that stops)."""
+        class Owner:
+            def __init__(self, log: logging.Logger) -> None:
+                self.a_log = LogThrottle(log)
+                self.b_log = LogThrottle(log)
+                self.other = 'not a throttle'
+
+        owner = Owner(self.log)
+        with self.assertLogs(self.log, level='WARNING') as logs:
+            for _ in range(3):
+                owner.a_log.event('a: %(count)d')
+            owner.b_log.event('b: %(count)d')
+            timer = owner.a_log._timer
+            assert timer is not None
+            flush_log_throttles(owner)
+            timer.join(2.0)
+            self.assertFalse(timer.is_alive())
+            # nothing left: a second flush logs nothing
+            flush_log_throttles(owner)
+        self.assertEqual([r.getMessage() for r in logs.records], ['a: 1', 'b: 1', 'a: 2'])
+        self.assertIsNone(owner.a_log._timer)
+
+    def test_server_stop_flushes(self) -> None:
+        """A server that stops logs the count of the handler errors not logged yet."""
+        server = ModbusServer('127.0.0.1', 0, no_block=True)
+
+        def broken(req: Request) -> bytes:
+            raise RuntimeError('boom')
+
+        server.functions[0x41] = broken
+        host, port = server.start()
+        client = ModbusClient(host, port, timeout=2.0)
+        with self.assertLogs('pyModbusTCP.server', level='ERROR') as logs:
+            for _ in range(4):
+                self.assertIsNone(client.custom_request(b'\x41\x00'))
+            client.close()
+            server.stop()
+        messages = [r.getMessage() for r in logs.records]
+        self.assertEqual(len(messages), 2, messages)
+        self.assertIn('1 error(s)', messages[0])
+        self.assertIn('3 error(s)', messages[1])
 
     def test_exc_info(self) -> None:
         throttle = LogThrottle(self.log, level=logging.ERROR)

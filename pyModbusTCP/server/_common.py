@@ -5,7 +5,7 @@ from __future__ import annotations
 import ipaddress
 import logging
 import time
-from threading import Lock
+from threading import Lock, Timer, current_thread
 from typing import Any
 
 # all the server modules log under the historical name "pyModbusTCP.server" (used by applications to tune it)
@@ -62,13 +62,17 @@ def host_key(client_address: Any, ipv6_prefix: int = HOST_IPV6_PREFIX) -> str:
 class LogThrottle:
     """Log a repeated event at most once per interval, with the number of events since the last message.
 
-    The first event is logged at once. The message is a %-style logging message with named fields only:
-    %(count)d for the number of events, at any position, and a keyword argument of event() for each other field,
-    like event('%(count)d connection(s) rejected (limit %(limit)d, last from %(host)s)', limit=16, host=host).
-    It is formatted lazily, by logging. Thread-safe.
+    The first event is logged at once. The next ones of the interval are counted, and logged in one message at its end
+    by a timer (with the fields of the last one), even if no other event follows: the log always has the whole count of
+    a burst. flush() logs the count at once: call it when the owner stops (the timer is a daemon thread).
 
-    With exc_info=True (in an except block), the message has the traceback of the current exception: the first
-    one, then the last one of each interval. A client that triggers the same error in a loop can't fill the disk.
+    msg is a %-style logging message with named fields only: %(count)d for the number of events, a keyword argument of
+    event() for each other one, like event('%(count)d connection(s) rejected (last from %(host)s)', host=host). It is
+    formatted lazily, by logging. Thread-safe.
+
+    With exc_info=True (in an except block), a message logged at once has the traceback of the current exception, the
+    message of the timer has none (the exception is gone). A client that triggers the same error in a loop can't fill
+    the disk.
     """
 
     def __init__(self, log: logging.Logger, level: int = logging.WARNING, interval: float = 10.0) -> None:
@@ -76,15 +80,18 @@ class LogThrottle:
         self.level = level
         self.interval = interval
         self._count = 0
-        self._last_time: float | None = None
+        self._last: tuple[str, dict[str, Any]] = ('', {})
+        # monotonic time from which an event is logged at once (the end of the interval of the last message)
+        self._next_time = 0.0
+        self._timer: Timer | None = None
         self._lock = Lock()
 
     def event(self, msg: str, *, exc_info: bool = False, **fields: Any) -> None:
-        """Count an event, log msg if the last message is old enough.
+        """Count an event: log it at once if the interval of the last message is over, else at its end.
 
         :param msg: %-style logging message with named fields: %(count)d for the number of events since the last
             message, the other ones from fields
-        :param exc_info: add the traceback of the current exception
+        :param exc_info: add the traceback of the current exception (only if the message is logged at once)
         :param fields: the values of the other fields of msg
         :raises TypeError: if a field is named count (the number of events)
         """
@@ -92,11 +99,35 @@ class LogThrottle:
             raise TypeError("'count' is the number of events of a LogThrottle, not a field of event()")
         with self._lock:
             self._count += 1
-            now = time.monotonic()
-            if self._last_time is not None and now - self._last_time < self.interval:
+            self._last = (msg, fields)
+            delay = self._next_time - time.monotonic()
+            if delay > 0:
+                # one timer per interval: a flood of events never starts more than one thread
+                if self._timer is None:
+                    self._timer = Timer(delay, self.flush)
+                    self._timer.daemon = True
+                    self._timer.start()
                 return
-            count = self._count
-            self._count = 0
-            self._last_time = now
-        # a mapping as the only argument: logging formats msg % mapping (named fields), lazily
-        self.log.log(self.level, msg, {'count': count, **fields}, exc_info=exc_info)
+        self.flush(exc_info=exc_info)
+
+    def flush(self, exc_info: bool = False) -> None:
+        """Log the events counted and not logged yet, at once (nothing if there is none)."""
+        with self._lock:
+            timer, self._timer = self._timer, None
+            count, self._count = self._count, 0
+            msg, fields = self._last
+            if count:
+                self._next_time = time.monotonic() + self.interval
+        if timer is not None and timer is not current_thread():
+            timer.cancel()
+        if count:
+            # a mapping as the only argument: logging formats msg % mapping (named fields), lazily
+            self.log.log(self.level, msg, {'count': count, **fields}, exc_info=exc_info)
+
+
+def flush_log_throttles(owner: object) -> None:
+    """Flush every LogThrottle attribute of owner (a server, a gateway worker): when it stops, the log gets the count
+    of the last events, not yet logged."""
+    for value in list(vars(owner).values()):
+        if isinstance(value, LogThrottle):
+            value.flush()

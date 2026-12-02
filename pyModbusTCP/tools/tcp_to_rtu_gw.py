@@ -273,7 +273,12 @@ from ..server import (
     Request,
     SlaveDeviceBusy,
 )
-from ..server._common import HOST_IPV6_PREFIX, LogThrottle, host_key
+from ..server._common import (
+    HOST_IPV6_PREFIX,
+    LogThrottle,
+    flush_log_throttles,
+    host_key,
+)
 from ..server._validators import validate_ipv6_host_prefix
 from . import _rtu
 from ._rtu import (
@@ -701,6 +706,8 @@ class TcpToRtuWorker(_rtu.SerialLink):
                 rtu_query.completed.set()
         # on exit, release anyone still waiting
         self._drain_queue()
+        # the events counted by the rate limited logs, not logged yet
+        flush_log_throttles(self)
 
     def _broadcast_on_time(self, rtu_query: RtuQuery) -> bool:
         """A broadcast taken from the queue: True if it can still be written, False if it waited too long."""

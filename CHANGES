@@ -114,6 +114,10 @@ Revision history for pyModbusTCP
       identification must have exactly the objects it announces), shares the serial line fairly between the client
       hosts; mbtcp-rtu2tcp no longer blocks the serial line during a broadcast; mbtcp-rtu-scan only takes a response
       with the byte count of one value for the answer of a slave; stricter checks of the options.
+    - logs: a rate limited message (refused connections, errors of user code, refused requests of the gateways...)
+      logged the count of the events of an interval only at the next event, maybe much later, or never: a burst that
+      stopped left a single "1 connection(s) refused" in the log. The count is now logged at the end of the
+      interval, and when the server or a gateway stops.
     - codec: decode() refuses a register out of 0 to 65535; utils: valid_host() edge cases, and the same result on
       every Python release for an IPv4-mapped link-local address.
 
@@ -131,6 +135,7 @@ Revision history for pyModbusTCP
       BaseException in a threaded listener, the wildcard address on Python 3.12.0 to 3.12.3; ImportError with the
       migration guide for DataBank and DataHandler.
     - client: close() drops the replies not read yet (FIN instead of RST); mbtcp-rtu-scan: byte count of a response.
+    - logs: the count of a rate limited message is logged at the end of its interval, and at the stop.
     - constants: function codes 0x07, 0x0B, 0x0C, 0x11, 0x14 and 0x18; utils: valid_host() and IPv4-mapped
       link-local addresses.
 

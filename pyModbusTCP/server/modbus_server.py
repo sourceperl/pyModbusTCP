@@ -22,7 +22,7 @@ from ..constants import (
     WRITE_FUNCTION_CODES,
 )
 from . import _transport, _validators, errors, frames, session
-from ._common import HOST_IPV6_PREFIX, LogThrottle, logger
+from ._common import HOST_IPV6_PREFIX, LogThrottle, flush_log_throttles, logger
 from ._transport import CustomThreadingTCPServer
 from .device_id import DeviceIdentification
 from .errors import (
@@ -605,6 +605,9 @@ class ModbusServer:
             # actively shutdown every session instead of waiting for them to notice the flag
             tcp_server.shutdown_sessions()
             tcp_server.server_close()
+            # the events counted by the rate limited logs, not logged yet (refused connections, handler errors)
+            flush_log_throttles(tcp_server)
+            self._handler_error_log.flush()
 
 
 # min size of a response PDU: the function code and at least one byte (data, or the code of an exception), like

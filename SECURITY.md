@@ -138,6 +138,13 @@ late reply of a slave is not taken for the response of another request. One case
 exactly the shape of the next response to the same slave (same function, same quantity) can't be told apart. Set
 the timeout (`-t`) above the response time of the slowest slave.
 
+An exception response is the function code and the exception code, 2 bytes, as in the Modbus specification V1.1b
+and later. Old versions of the specification put the MEI type between them for the function 0x2B (3 bytes): the
+exception of a slave that still answers a read device identification this way is ignored like a stray frame (logged,
+one message per 10 s at most), and the client gets the exception 0x0B (gateway target device failed to respond)
+at the timeout. `mbtcp-rtu2tcp` never writes such an exception of its Modbus/TCP server on the serial line either
+(see below).
+
 The gateway only relays the standard functions that read and write data by default (0x01 to 0x06, 0x0F, 0x10, 0x16,
 0x17 and 0x2B/0x0E): the diagnostics 0x08 (restart of a slave, listen only mode that makes it silent until a power
 cycle), the file records, the other MEI types of 0x2B and the vendor functions (programming, firmware) get the

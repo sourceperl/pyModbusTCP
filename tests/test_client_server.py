@@ -122,7 +122,7 @@ class TestClientServer(unittest.TestCase):
         for value, exc in enumerate((RuntimeError('boom'), KeyError('key'), TypeError('type')), start=1):
             unsubscribe = store.subscribe(Mock(side_effect=exc))
             # the errors are logged once per 10 s at most: a new interval for each error
-            store._listener_error_log._last_time = None
+            store._listener_error_log._next_time = 0.0
             # use a new value at each loop: the listener is only called when the value change
             with self.assertLogs('pyModbusTCP.server', level='ERROR') as logs:
                 self.assertTrue(self.client.write_single_register(0, value))
@@ -147,7 +147,7 @@ class TestClientServer(unittest.TestCase):
         """A client that triggers the same bug in a loop can't flood the log: 1 message per 10 s at most (S-11)."""
         self.server.functions[0x41] = Mock(side_effect=RuntimeError('boom'))
         error_log = self.server._handler_error_log
-        error_log._last_time = None
+        error_log._next_time = 0.0
         try:
             with self.assertLogs('pyModbusTCP.server', level='ERROR') as logs:
                 for _ in range(50):
@@ -158,8 +158,7 @@ class TestClientServer(unittest.TestCase):
             self.assertIn('1 error(s)', logs.records[0].getMessage())
             self.assertIn('RuntimeError: boom', logs.output[0])
             # the next message, after the interval, gives the number of errors since the previous one
-            assert error_log._last_time is not None
-            error_log._last_time -= error_log.interval
+            error_log._next_time -= error_log.interval
             with self.assertLogs('pyModbusTCP.server', level='ERROR') as logs:
                 self.assertIsNone(self.client.custom_request(b'\x41\x00'))
             self.assertIn('50 error(s)', logs.records[0].getMessage())
@@ -173,7 +172,7 @@ class TestClientServer(unittest.TestCase):
         # a 1 byte PDU (the function code alone): refused by the server, "slave device failure"
         self.server.functions[0x41] = lambda req: req.reply()
         error_log = self.server._handler_error_log
-        error_log._last_time = None
+        error_log._next_time = 0.0
         try:
             with self.assertLogs('pyModbusTCP.server', level='ERROR') as logs:
                 for _ in range(50):
@@ -183,8 +182,7 @@ class TestClientServer(unittest.TestCase):
             self.assertIn('1 error(s)', logs.records[0].getMessage())
             self.assertIn('function 0x41', logs.records[0].getMessage())
             # the next message, after the interval, gives the number of errors since the previous one
-            assert error_log._last_time is not None
-            error_log._last_time -= error_log.interval
+            error_log._next_time -= error_log.interval
             with self.assertLogs('pyModbusTCP.server', level='ERROR') as logs:
                 self.assertIsNone(self.client.custom_request(b'\x41\x00'))
             self.assertIn('50 error(s)', logs.records[0].getMessage())
