@@ -17,17 +17,33 @@ permissions:
 # Python tools by exact version (requirements/ci.txt): Dependabot (.github/dependabot.yml) proposes the
 # updates in a pull request.
 
+# a new push to a pull request cancels the run of its previous commit, still queued or running: its macOS jobs free
+# their places (5 macOS jobs at most at a time per account). Any other run (push to master, manual run) has a group of
+# its own, never cancelled nor held: a group keeps only one pending run, a third one would cancel the second.
+concurrency:
+  group: tests-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   tests:
-    # the test suite (pytest) on every supported Python version and OS
+    # the test suite (pytest) on every supported Python version and OS (macOS: the oldest and the newest Python only)
     name: Tests (Python ${{ matrix.python-version }}, ${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    # macOS runners are slow when GitHub lacks capacity: more time before the job is cancelled. A test that hangs is
+    # still found after 120 s (faulthandler_timeout in pyproject.toml dumps the stack of every thread)
+    timeout-minutes: ${{ matrix.os == 'macos-latest' && 30 || 15 }}
     strategy:
       fail-fast: false
       matrix:
         python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
         os: [ubuntu-latest, macos-latest, windows-latest]
+        # GitHub runs 5 macOS jobs at most at a time per account (Free, Pro and Team plans): 7 per run queued them and
+        # some were cancelled at their timeout. The code is pure Python, the Python releases are tested on Ubuntu and
+        # Windows: macOS tests the OS, with the oldest and the newest Python (3 macOS jobs per run with the package)
+        exclude:
+          - {os: macos-latest, python-version: "3.11"}
+          - {os: macos-latest, python-version: "3.12"}
+          - {os: macos-latest, python-version: "3.13"}
 
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -54,15 +70,18 @@ jobs:
 
   package:
     # what is released: lint, type check, then the two packages (pyModbusTCP and pyModbusTCP-cli, commands only) built,
-    # checked and installed by tools/build_dist.sh, on the oldest and the newest Python of each OS
+    # checked and installed by tools/build_dist.sh, on the oldest and the newest Python of each OS (macOS: the newest
+    # only, see the job tests)
     name: Package (Python ${{ matrix.python-version }}, ${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: ${{ matrix.os == 'macos-latest' && 30 || 15 }}
     strategy:
       fail-fast: false
       matrix:
         python-version: ["3.10", "3.14"]
         os: [ubuntu-latest, macos-latest, windows-latest]
+        exclude:
+          - {os: macos-latest, python-version: "3.10"}
     defaults:
       run:
         shell: bash
@@ -84,7 +103,7 @@ jobs:
         python -m pip install --upgrade pip
         python -m pip install -r requirements/dev.txt
         python -m pip install --no-build-isolation ".[serial]"
-        # lint and type check: here only (6 runs), not in each of the 15 runs of the job tests
+        # lint and type check: here only (5 runs), not in each of the 12 runs of the job tests
         # any error stops the build (the same checks as tools/code_audit.sh)
         # flake8: on Python 3.11 and later only, the releases of its marker in requirements/ci.txt (on 3.14 here, the
         # same code as on 3.10); a flake8 missing on 3.11+ is an error (command not found), never a skipped lint
