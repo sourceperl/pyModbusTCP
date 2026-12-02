@@ -31,8 +31,11 @@ release and that the `cli` extra of the library requires exactly this release of
 `pyModbusTCP-cli/hatch_metadata_cli.py`), that the first entry of `CHANGES` is `VERSION YYYY-MM-DD` (a placeholder date
 can't be fixed after the upload: the changelog is in the sdist) and that the docs pin this release
 (`pip install "pyModbusTCP[cli]==VERSION"`: only a warning for a `.devN` version, whose docs pin the release it
-prepares), warns about a version already on PyPI or TestPyPI, then (`-t`) tests the install of the wheels in
-throwaway venvs.
+prepares), that the `Development Status` classifier of both packages matches the version (`aN`: `3 - Alpha`, `bN`
+and `rcN`: `4 - Beta`, a final release: `5 - Production/Stable`) and that the READMEs and the docs of a final release
+have no pre-release wording left (`alpha`, `pre-release`, `--pre`): both are the page of the files on PyPI, fixed
+once uploaded (only a warning for a `.devN` version). It warns about a version already on PyPI or TestPyPI, then
+(`-t`) tests the install of the wheels in throwaway venvs.
 
 Before a release, also run the test suite, `mypy --strict pyModbusTCP` and the docs build (`tools/build_docs.sh`).
 
@@ -47,7 +50,8 @@ version (with the release date) at the top of `CHANGES`:
 - `0.4.0`: final release.
 
 pip never installs a pre-release (a, b, rc, dev) unless asked for (`pip install pyModbusTCP==0.4.0a1` or `--pre`).
-Set the `Development Status` classifier of both `pyproject.toml` (`3 - Alpha`, `4 - Beta`, `5 - Production/Stable`).
+Set the `Development Status` classifier of both `pyproject.toml` (`3 - Alpha`, `4 - Beta`, `5 - Production/Stable`:
+checked by `tools/build_dist.sh`).
 
 An uploaded version can never be uploaded again, even after its deletion: on a mistake, yank it on PyPI and release
 the next number.

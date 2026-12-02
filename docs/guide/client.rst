@@ -346,6 +346,46 @@ Each request then shows the MBAP header (in brackets) and the PDU of the frames:
 
 The ``mbtcp-client`` :doc:`command line tool <tools>` (option ``-d``) gives the same trace without writing any code.
 
+Migrating from 0.3
+------------------
+
+The client of 0.4.0 keeps the methods of 0.3.x and their order of arguments: a call with positional arguments, like
+``c.read_holding_registers(0, 10)``, works as before. These changes may need an update of your code (the full list is
+in the :doc:`changelog <../changelog>`):
+
+.. list-table::
+   :header-rows: 1
+   :widths: 45 55
+
+   * - Before
+     - Now
+   * - ``read_coils(bit_addr=0, bit_nb=8)``, ``read_discrete_inputs(bit_addr=, bit_nb=)``
+     - ``read_coils(address=0, count=8)``, ``read_discrete_inputs(address=, count=)``
+   * - ``read_holding_registers(reg_addr=0, reg_nb=10)``, ``read_input_registers(reg_addr=, reg_nb=)``
+     - ``read_holding_registers(address=0, count=10)``, ``read_input_registers(address=, count=)``
+   * - ``write_single_coil(bit_addr=, bit_value=)``, ``write_single_register(reg_addr=, reg_value=)``
+     - ``write_single_coil(address=, value=)``, ``write_single_register(address=, value=)``
+   * - ``write_multiple_coils(bits_addr=, bits_value=)``, ``write_multiple_registers(regs_addr=, regs_value=)``
+     - ``write_multiple_coils(address=, values=)``, ``write_multiple_registers(address=, values=)``
+   * - ``write_read_multiple_registers(write_addr=, write_values=, read_addr=, read_nb=)``
+     - ``write_read_multiple_registers(write_address=, write_values=, read_address=, read_count=)``
+   * - An old argument name (``reg_addr=``...)
+     - ``TypeError: ... got an unexpected keyword argument``
+   * - ``ModbusClient(host, port, unit_id, timeout, auto_open, auto_close, ...)`` with more positional arguments
+     - The arguments after ``auto_close`` are keyword-only (``connect_retries=``, ``tcp_no_delay=``...)
+   * - ``auto_open=1``, an address or a count given as a ``float`` or a ``bool``
+     - ``TypeError``: the flags are ``bool`` only, an address or a count is an ``int`` (coil values still accept
+       ``0`` and ``1``)
+   * - ``host='127.1'``, ``'192.168.010.1'`` (legacy IPv4 forms)
+     - ``ValueError``: write the address in full (``'127.0.0.1'``)
+   * - ``last_error == MB_RECV_ERR`` for an invalid reply
+     - ``MB_FRAME_ERR`` (``MB_RECV_ERR`` is a network error only)
+   * - ``last_error == MB_CONNECT_ERR`` for a host name that can't be resolved
+     - ``MB_RESOLVE_ERR``
+
+To stay on 0.3.x for now, pin the version: ``pip install "pyModbusTCP<0.4"``. For the server, see "Migrating from
+DataBank and DataHandler" in the :doc:`server guide <server>`.
+
 .. seealso::
 
     - :class:`~pyModbusTCP.client.ModbusClient` in the API reference, for all the methods and their arguments.

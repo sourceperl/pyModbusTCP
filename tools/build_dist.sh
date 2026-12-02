@@ -126,6 +126,31 @@ if [[ -n "$stale" ]]; then
     echo "Warning: pre-release pins other than $PIN_VERSION in the docs:" >&2
     echo "$stale" >&2
 fi
+# the classifiers and the READMEs are the metadata of the files on PyPI (their page), fixed once uploaded: the
+# "Development Status" of both packages matches the kind of PIN_VERSION (aN: 3 - Alpha, bN and rcN: 4 - Beta, a final
+# release: 5 - Production/Stable), and the docs of a final release have no pre-release wording left ("alpha",
+# "pre-release", "--pre"). An error for a release, a warning otherwise
+case "$PIN_VERSION" in
+    *a[0-9]*) want_status='3 - Alpha' ;;
+    *b[0-9]* | *rc[0-9]*) want_status='4 - Beta' ;;
+    *) want_status='5 - Production/Stable' ;;
+esac
+markers="$(grep -nH 'Development Status ::' pyproject.toml "$CLI_DIR/pyproject.toml" \
+           | grep -vF "Development Status :: $want_status\"" || true)"
+if [[ "$PIN_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    markers+="${markers:+$'\n'}$(grep -rniE 'pre-?releases?|\balpha\b|--pre\b' README.md "$CLI_DIR/README.md" docs \
+                                 --include='*.md' --include='*.rst' || true)"
+    markers="${markers%$'\n'}"
+fi
+if [[ -n "$markers" ]]; then
+    if [[ "$RELEASE" -eq 1 && "$VERSION" != *.dev* ]]; then
+        echo "Error: markers that don't match $PIN_VERSION (Development Status :: $want_status):" >&2
+        echo "$markers" >&2
+        exit 1
+    fi
+    echo "Warning: markers that don't match $PIN_VERSION (Development Status :: $want_status):" >&2
+    echo "$markers" >&2
+fi
 
 # no stale file of an older version next to the new ones (twine upload dist/* would take them)
 if [[ -d "$OUT_DIR" ]]; then

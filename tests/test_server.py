@@ -1640,6 +1640,29 @@ def test_flag_arguments() -> None:
                 raise AssertionError(f'{name}={value!r} accepted')
 
 
+def test_removed_names_of_0_3() -> None:
+    """DataBank and DataHandler (0.3.x) give an ImportError that names the replacement and the migration guide."""
+    from pyModbusTCP import server
+    errors = []
+    try:
+        from pyModbusTCP.server import DataBank  # noqa: F401
+    except ImportError as e:
+        errors.append(('DataBank', 'MemoryStore', e))
+    try:
+        from pyModbusTCP.server import DataHandler  # noqa: F401
+    except ImportError as e:
+        errors.append(('DataHandler', 'AccessControl', e))
+    assert len(errors) == 2, 'a removed name was imported'
+    for name, replacement, error in errors:
+        assert f'{name} was removed in pyModbusTCP 0.4.0' in str(error)
+        assert replacement in str(error)
+        assert 'Migrating from DataBank and DataHandler' in str(error)
+        assert error.name == 'pyModbusTCP.server'
+    # any other unknown name keeps the usual AttributeError (hasattr(), getattr() with a default)
+    assert not hasattr(server, 'NoSuchName')
+    assert getattr(server, 'NoSuchName', None) is None
+
+
 def test_function_code_tuples() -> None:
     """The tuples of constants describe the functions of the server (docs/package/module_constants.rst)."""
     from pyModbusTCP.constants import (
