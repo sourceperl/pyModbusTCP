@@ -17,9 +17,12 @@
 # Checks: "twine check" on the 4 files (sdist and wheel of each package), the version of both packages is VERSION in
 # pyModbusTCP/constants.py, pyModbusTCP-cli requires exactly this release and the cli extra exactly this release of
 # pyModbusTCP-cli (tools/check_dist_requires.py), the pre-release pins of the docs name VERSION without its .devN
-# suffix (an error for a release), and a warning if VERSION is already on PyPI or TestPyPI (an uploaded version can
-# never be uploaded again). With -t: the library alone (no mbtcp-* command, no pyserial), then with pyModbusTCP-cli
-# (the 5 commands), each in a fresh venv. Nothing is uploaded: the workflow release.yml does it (HOWTO-PyPi.md).
+# suffix, the "Development Status" classifier of both packages matches VERSION (aN: 3 - Alpha, bN and rcN: 4 - Beta,
+# a final release: 5 - Production/Stable) and the docs of a final release have no pre-release wording left (alpha,
+# pre-release, --pre): errors for a release, warnings with -c or for a .devN version. A warning if VERSION is
+# already on PyPI or TestPyPI (an uploaded version can never be uploaded again). With -t: the library alone (no
+# mbtcp-* command, no pyserial), then with pyModbusTCP-cli (the 5 commands), each in a fresh venv. Nothing is
+# uploaded: the workflow release.yml does it (HOWTO-PyPi.md).
 
 set -euo pipefail
 
@@ -29,7 +32,7 @@ INSTALL_TEST=0
 RELEASE=1
 
 usage() {
-    sed -n '3,22p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '3,25p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 while getopts "p:o:tch" opt; do

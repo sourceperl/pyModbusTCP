@@ -1928,12 +1928,12 @@ class TestLogThrottle(unittest.TestCase):
         self.assertEqual([r.getMessage() for r in logs.records], ['1 event(s)', '2 event(s)'])
 
     def test_exc_info_end_of_interval(self) -> None:
-        """The message at the end of an interval has no traceback (the exception is gone)."""
+        """The message at the end of an interval has the traceback of the last error of the interval."""
         throttle = LogThrottle(self.log, level=logging.ERROR, interval=0.2)
         with self.assertLogs(self.log, level='ERROR') as logs:
-            for _ in range(3):
+            for i in range(3):
                 try:
-                    raise RuntimeError('boom')
+                    raise RuntimeError(f'boom {i}')
                 except RuntimeError:
                     throttle.event('error in handler (%(count)d in total)', exc_info=True)
             timer = throttle._timer
@@ -1941,8 +1941,36 @@ class TestLogThrottle(unittest.TestCase):
             timer.join(2.0)
         self.assertEqual([r.getMessage() for r in logs.records],
                          ['error in handler (1 in total)', 'error in handler (2 in total)'])
-        self.assertIsNotNone(logs.records[0].exc_info)
-        self.assertFalse(logs.records[1].exc_info)  # no traceback
+        self.assertIn('RuntimeError: boom 0', logs.output[0])
+        self.assertIn('RuntimeError: boom 2', logs.output[1])
+        # the exception is not kept after its message
+        self.assertIsNone(throttle._last[2])
+
+    def test_exc_info_outside_except(self) -> None:
+        """exc_info=True outside an except block adds no traceback (no 'NoneType: None')."""
+        throttle = LogThrottle(self.log, level=logging.ERROR)
+        with self.assertLogs(self.log, level='ERROR') as logs:
+            throttle.event('error (%(count)d)', exc_info=True)
+        self.assertFalse(logs.records[0].exc_info)
+        self.assertNotIn('NoneType', logs.output[0])
+
+    def test_exc_info_sustained_flood(self) -> None:
+        """During a flood that never stops, every message has the traceback of the last error of its interval."""
+        throttle = LogThrottle(self.log, level=logging.ERROR, interval=0.1)
+        with self.assertLogs(self.log, level='ERROR') as logs:
+            end = time.monotonic() + 0.45
+            i = 0
+            while time.monotonic() < end:
+                i += 1
+                try:
+                    raise RuntimeError(f'error {i}')
+                except RuntimeError:
+                    throttle.event('error (%(count)d)', exc_info=True)
+                time.sleep(0.002)
+            throttle.flush()
+        self.assertGreaterEqual(len(logs.records), 4)
+        for record in logs.records:
+            self.assertTrue(record.exc_info, record.getMessage())
 
     def test_flush_at_stop(self) -> None:
         """flush() logs the pending events at once and cancels the timer (an owner that stops)."""

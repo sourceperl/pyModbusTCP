@@ -72,8 +72,9 @@ jobs:
 
     - name: Build and check the two packages
       run: |
-        # the release checks (date of CHANGES, pins of the docs, version not yet on PyPI or TestPyPI), twine check,
-        # cross requirements, install test of the wheels (-t)
+        # the release checks (date of CHANGES, pins of the docs, classifiers and pre-release wording that match the
+        # version; only a warning for a version already on PyPI or TestPyPI: its upload would be refused), twine
+        # check, cross requirements, install test of the wheels (-t)
         tools/build_dist.sh -p python -o dist -t
         # one directory per package: the library is uploaded first (pyModbusTCP-cli requires it)
         mkdir dist/lib dist/cli
