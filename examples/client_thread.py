@@ -45,10 +45,13 @@ tp = Thread(target=polling_thread)
 tp.daemon = True
 tp.start()
 
-# display loop (in main thread)
-while True:
-    # print regs list (with thread lock synchronization)
-    with regs_lock:
-        print(regs)
-    # 1s before next print
-    time.sleep(1)
+try:
+    # display loop (in main thread)
+    while True:
+        # print regs list (with thread lock synchronization)
+        with regs_lock:
+            print(regs)
+        # 1s before next print
+        time.sleep(1)
+except KeyboardInterrupt:
+    pass

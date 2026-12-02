@@ -25,10 +25,15 @@ logger.info('app startup')
 # init modbus client to connect to localhost:5020
 c = ModbusClient(port=5020)
 
-# main loop
-for i in range(100):
-    # this message is not shown (the global log level is INFO)
-    logger.debug(f'run loop #{i}')
-    # modbus i/o
-    c.read_coils(0)
-    time.sleep(2)
+try:
+    # main loop
+    for i in range(100):
+        # this message is not shown (the global log level is INFO)
+        logger.debug(f'run loop #{i}')
+        # modbus i/o
+        c.read_coils(0)
+        time.sleep(2)
+except KeyboardInterrupt:
+    pass
+finally:
+    c.close()

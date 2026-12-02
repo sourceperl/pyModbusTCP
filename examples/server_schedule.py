@@ -81,5 +81,7 @@ try:
             alive_word_job()
             next_alive_word = time.monotonic() + ALIVE_WORD_PERIOD
         time.sleep(1)
+except KeyboardInterrupt:
+    pass
 finally:
     server.stop()

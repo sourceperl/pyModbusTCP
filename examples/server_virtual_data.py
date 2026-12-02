@@ -50,4 +50,7 @@ if __name__ == '__main__':
 
     # init modbus server and start it
     server = ModbusServer(host=args.host, port=args.port, store=store)
-    server.start()
+    try:
+        server.start()
+    except KeyboardInterrupt:
+        pass
