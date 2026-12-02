@@ -33,9 +33,9 @@ Revision history for pyModbusTCP
     - with max_connections reached, a new client takes the place of the most idle session (evict_idle=True,
       --no-evict-idle for the tools to refuse it instead).
     - the arguments of ModbusServer after no_block are keyword-only, no_block and ipv6 must be bools.
-    - an empty host or a legacy IPv4 form ("0", "127.1"...) is refused, use '0.0.0.0' or '::' for every interface;
-      a host given by name is resolved once by start(), and refused if it resolves to the wildcard address (in any
-      of its forms, like '::ffff:0.0.0.0' or '::0').
+    - an empty host, a legacy IPv4 form ("0", "127.1"...) or the wildcard address in another form ('::ffff:0.0.0.0',
+      '::0') is refused: use '0.0.0.0' or '::' for every interface; a host given by name is resolved once by
+      start(), and refused if it resolves to the wildcard address.
     - allowed_hosts is a tuple of str; in an allow list (allowed_hosts, AccessControl, -A/--allow), an entry with host
       bits set, a link-local entry or an entry with an interface is refused, an IPv4-mapped entry becomes IPv4.
     - a request of a standard function (0x01 to 0x06, 0x0F, 0x10, 0x17, 0x2B/0x0E) with bytes after its fields gets
