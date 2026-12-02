@@ -442,6 +442,11 @@ To answer the "Read Device Identification" function (0x2B/0x0E), give a
 
 Every object of the device identification can be read by any client: don't publish more than needed.
 
+Without a ``device_id``, the server doesn't support this function: a read device identification gets the exception
+0x01 (illegal function), like the other MEI types of the function 0x2B. An unknown read device id code gets 0x03
+(illegal data value), an unknown object in an individual access (read device id code 4) gets 0x02 (illegal data
+address), a stream access (codes 1 to 3) from an unknown object starts at the first object of its category.
+
 Logs
 ----
 

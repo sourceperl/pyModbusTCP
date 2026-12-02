@@ -12,7 +12,6 @@ from unittest.mock import Mock, patch
 
 from pyModbusTCP.client import DeviceIdentificationResponse, ModbusClient
 from pyModbusTCP.constants import (
-    EXP_DATA_ADDRESS,
     EXP_DATA_VALUE,
     EXP_ILLEGAL_FUNCTION,
     EXP_NONE,
@@ -355,10 +354,10 @@ class TestClientServer(unittest.TestCase):
 
     def test_server_read_identification(self) -> None:
         """Test server device identification function."""
-        # forge a basic read identification on unconfigured server (return a data address except)
+        # forge a basic read identification on unconfigured server (the function is not supported: illegal function)
         self.assertEqual(self.client.custom_request(b'\x2b\x0e\x01\x00'), None)
         self.assertEqual(self.client.last_error, MB_EXCEPT_ERR)
-        self.assertEqual(self.client.last_except, EXP_DATA_ADDRESS)
+        self.assertEqual(self.client.last_except, EXP_ILLEGAL_FUNCTION)
         # configure server
         self.server.device_id = DeviceIdentification()
         self.server.device_id.vendor_name = b'me'

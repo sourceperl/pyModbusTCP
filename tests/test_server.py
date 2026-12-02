@@ -1282,8 +1282,26 @@ class TestReadDeviceIdentification(unittest.TestCase):
         # unknown ReadDevId code: ILLEGAL DATA VALUE (03)
         for code in ('00', '05', 'ff'):
             self.assertEqual(self.exchange(f'2b 0e {code} 00'), 'ab03')
-        # another MEI type: ILLEGAL DATA ADDRESS (02), as before
-        self.assertEqual(self.exchange('2b 0d 01 00'), 'ab02')
+        # another MEI type: ILLEGAL FUNCTION (01), a function the server doesn't support (02 up to 0.4.0a4)
+        self.assertEqual(self.exchange('2b 0d 01 00'), 'ab01')
+        self.assertEqual(self.exchange('2b 00 01 00'), 'ab01')
+        self.assertEqual(self.exchange('2b ff'), 'ab01')
+        # the session is still in sync
+        self.assertEqual(self.objects('2b 0e 04 00'), ([0], 0, 0))
+
+    def test_without_device_id(self) -> None:
+        """A server without device identification doesn't support 43/14: ILLEGAL FUNCTION (01), 02 up to 0.4.0a4."""
+        server = ModbusServer(host='127.0.0.1', port=0, no_block=True)
+        host, port = server.start()
+        self.addCleanup(server.stop)
+        self.sock.close()
+        self.sock = socket.create_connection((host, port), timeout=5)
+        self.addCleanup(self.sock.close)
+        for code in ('01', '02', '03', '04'):
+            self.assertEqual(self.exchange(f'2b 0e {code} 00'), 'ab01')
+        # a malformed request is still checked first (like with a device identification)
+        self.assertEqual(self.exchange('2b 0e 05 00'), 'ab03')
+        self.assertEqual(self.exchange('2b 0e 01 00 00'), 'ab03')
 
 
 """Test safe start/stop sequences."""

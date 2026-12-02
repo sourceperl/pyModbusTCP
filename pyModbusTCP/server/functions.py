@@ -40,6 +40,7 @@ from .errors import (
     DataFormatError,
     IllegalDataAddress,
     IllegalDataValue,
+    IllegalFunction,
     PDUDecodeError,
 )
 from .store import DataStore, RequestContext, Space, Transaction
@@ -215,17 +216,22 @@ _DEVICE_ID_STREAM_RANGES = {1: (0x00, 0x02), 2: (0x03, 0x7f), 3: (0x80, 0xff)}
 
 
 def encapsulated_interface_transport(req: Request) -> bytes:
-    """Modbus Encapsulated Interface transport (0x2B): only the read device identification (MEI type 0x0E)."""
+    """Modbus Encapsulated Interface transport (0x2B): only the read device identification (MEI type 0x0E).
+
+    The spec sees each MEI type as a function of its own (43/14 for the read device identification): another MEI type,
+    or 43/14 on a server without device identification, is a function the server doesn't support, an illegal function
+    (0x01, the first test of the state diagram of 43/14), like the answer of mbtcp-tcp2rtu to a filtered MEI type.
+    """
     (mei_type,) = req.unpack('B', 1, 2)
     if mei_type != MEI_TYPE_READ_DEVICE_ID:
-        raise IllegalDataAddress()
+        raise IllegalFunction()
     _check_size(req, 4)
     (device_id_code, object_id) = req.unpack('BB', 2, 4)
     if device_id_code not in (1, 2, 3, 4):
         raise IllegalDataValue()
     device_id = req.device_id
     if device_id is None:
-        raise IllegalDataAddress()
+        raise IllegalFunction()
     if device_id_code == 4:
         # individual access: an unknown object is an illegal data address
         if object_id not in device_id:

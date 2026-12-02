@@ -41,6 +41,9 @@ Revision history for pyModbusTCP
     - a request of a standard function (0x01 to 0x06, 0x0F, 0x10, 0x17, 0x2B/0x0E) with bytes after its fields gets
       the exception 0x03 (illegal data value) and is never executed (0.3.x ignored these bytes and executed it). A
       client that pads its requests must send them without these bytes.
+    - function 0x2B: a MEI type other than 0x0E (read device identification), or a read device identification on a
+      server without device_id, gets the exception 0x01 (illegal function, a function the server doesn't support, like
+      mbtcp-tcp2rtu answers a filtered MEI type) instead of 0x02 (illegal data address).
     - the typed shortcuts of the store take a byte_order (ByteOrder, default ABCD) instead of big_endian.
     - a ModbusException subclass with a code out of 1 to 255 is refused at its definition (ValueError).
     - the check function of a Guard must return True to allow an access: any other value (None included) refuses it.
@@ -120,6 +123,7 @@ Revision history for pyModbusTCP
     Since 0.4.0a4 (for the testers of the pre-releases, details above):
 
     - server: a request of a standard function with bytes after its fields gets the exception 0x03 (breaking).
+    - server: 0x2B with another MEI type, or without device_id, gets the exception 0x01 instead of 0x02 (breaking).
     - mbtcp-tcp2rtu: a request of a standard function must have exactly the size of its fields (breaking), the
       broadcasts are checked like a slave would, a read device identification response must have exactly its objects.
     - mbtcp-rtu2tcp: the response of a standard function must be consistent with its request (security).
