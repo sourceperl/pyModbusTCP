@@ -158,7 +158,7 @@ class TestClientServer(unittest.TestCase):
             self.assertIn('1 error(s)', logs.records[0].getMessage())
             self.assertIn('RuntimeError: boom', logs.output[0])
             # the next message, after the interval, gives the number of errors since the previous one
-            error_log._next_time -= error_log.interval
+            error_log._next_time = 0.0  # the interval is over (no clock arithmetic: see TestLogThrottle)
             with self.assertLogs('pyModbusTCP.server', level='ERROR') as logs:
                 self.assertIsNone(self.client.custom_request(b'\x41\x00'))
             self.assertIn('50 error(s)', logs.records[0].getMessage())
@@ -182,7 +182,7 @@ class TestClientServer(unittest.TestCase):
             self.assertIn('1 error(s)', logs.records[0].getMessage())
             self.assertIn('function 0x41', logs.records[0].getMessage())
             # the next message, after the interval, gives the number of errors since the previous one
-            error_log._next_time -= error_log.interval
+            error_log._next_time = 0.0  # the interval is over (no clock arithmetic: see TestLogThrottle)
             with self.assertLogs('pyModbusTCP.server', level='ERROR') as logs:
                 self.assertIsNone(self.client.custom_request(b'\x41\x00'))
             self.assertIn('50 error(s)', logs.records[0].getMessage())

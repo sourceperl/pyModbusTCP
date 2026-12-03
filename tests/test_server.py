@@ -1875,6 +1875,10 @@ class TestAllowedHostsIPv6(unittest.TestCase):
 class TestLogThrottle(unittest.TestCase):
     """ LogThrottle: one message per interval, with the number of events. """
 
+    # A test ends an interval with _next_time = 0.0, never with _next_time -= interval: (T + 10) - 10 can be T plus
+    # one ulp (1.6 % of the values of T for a host up for a few minutes), and with a clock of 15.6 ms (time.monotonic()
+    # on Windows up to Python 3.12) a test runs in a single tick, the next event is then still in the interval.
+
     def setUp(self) -> None:
         self.log = logging.getLogger('pyModbusTCP.test.throttle')
 
@@ -1888,10 +1892,10 @@ class TestLogThrottle(unittest.TestCase):
                 throttle.event('refused from %(host)s: %(count)d', host='x')
             self.assertEqual([r.getMessage() for r in logs.records], ['refused from 100%: 1'])
             # after the interval: the count of the events since the last message, here at the start
-            throttle._next_time -= throttle.interval
+            throttle._next_time = 0.0  # the interval is over (no clock arithmetic: see TestLogThrottle)
             throttle.event('%(count)d event(s) (limit %(limit)d, last from %(host)s)', limit=16, host='y')
             # no field but the count
-            throttle._next_time -= throttle.interval
+            throttle._next_time = 0.0  # the interval is over (no clock arithmetic: see TestLogThrottle)
             throttle.event('%(count)d event(s)')
         self.assertEqual([r.getMessage() for r in logs.records[1:]],
                          ['5 event(s) (limit 16, last from y)', '1 event(s)'])
@@ -1931,7 +1935,7 @@ class TestLogThrottle(unittest.TestCase):
             throttle.event('%(count)d event(s)')
             timer = throttle._timer
             assert timer is not None
-            throttle._next_time -= throttle.interval
+            throttle._next_time = 0.0  # the interval is over (no clock arithmetic: see TestLogThrottle)
             throttle.event('%(count)d event(s)')
             timer.join(2.0)
         self.assertEqual([r.getMessage() for r in logs.records], ['1 event(s)', '2 event(s)'])
