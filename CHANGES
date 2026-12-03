@@ -99,6 +99,9 @@ Revision history for pyModbusTCP
       session: socketserver printed a traceback on stderr for each one), are logged with a rate limit; the queue of
       the change events is bounded (MemoryStore.notify_queue_size and notify_queue_values); mbtcp-server
       --log-changes can't flood the log; no formula injection in the csv of mbtcp-client device-id.
+    - server: with no file descriptor left (too many connections for the limit of the process), accept() no
+      longer loops at 100% of a core without a log: it waits 0.1 s between two tries and the error is logged
+      with a rate limit.
 
     Fixes:
 
@@ -139,6 +142,7 @@ Revision history for pyModbusTCP
     - client: close() drops the replies not read yet (FIN instead of RST); mbtcp-rtu-scan: byte count of a response.
     - logs: the count of a rate limited message is logged at the end of its interval, and at the stop.
     - no thread left: the server and mbtcp-rtu2tcp go on (0x0A for a request of the gateway), logged with a rate limit.
+    - no file descriptor left: the server waits between two accept() and logs the error (no busy loop).
     - constants: function codes 0x07, 0x0B, 0x0C, 0x11, 0x14 and 0x18; utils: valid_host() and IPv4-mapped
       link-local addresses.
 

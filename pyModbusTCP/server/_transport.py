@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import ipaddress
 import logging
 import socket
@@ -66,6 +67,16 @@ def named_host_address(server_address: Any, family: int) -> Any:
     return sockaddr
 
 
+# accept() fails for lack of resources: no file descriptor left in the process (EMFILE) or the system (ENFILE), no
+# buffer or memory (ENOBUFS, ENOMEM), and their Windows codes (WSAEMFILE, WSAENOBUFS)
+_ACCEPT_RESOURCE_ERRNOS = frozenset(code for code in (
+    getattr(errno, name, None) for name in ('EMFILE', 'ENFILE', 'ENOBUFS', 'ENOMEM', 'WSAEMFILE', 'WSAENOBUFS'))
+    if code is not None)
+# then the server thread waits this delay (in s) before the next accept(): 10 tries per second at most, the server
+# accepts again as soon as resources are back
+ACCEPT_RETRY_DELAY = 0.1
+
+
 class CustomThreadingTCPServer(ThreadingTCPServer):
     """Threaded TCP server."""
     address_family = socket.AF_INET
@@ -115,6 +126,8 @@ class CustomThreadingTCPServer(ThreadingTCPServer):
         self._evicted_log = LogThrottle(logger)
         # errors of a connection (handle_error()), like a session thread that can't be started: with its traceback
         self._connection_error_log = LogThrottle(logger, level=logging.ERROR)
+        # accept() without resources (no file descriptor left...): one message per 10 s at most
+        self._accept_error_log = LogThrottle(logger, level=logging.ERROR)
         super().__init__(*args, **kwargs)
 
     def server_bind(self) -> None:
@@ -315,6 +328,18 @@ class CustomThreadingTCPServer(ThreadingTCPServer):
                                     'new client (limit %(limit)d, last: %(evicted)r closed for %(client)r)',
                                     limit=max_connections, evicted=evicted, client=client_address)
         return True
+
+    def get_request(self) -> tuple[socket.socket, Any]:
+        try:
+            return super().get_request()
+        except OSError as e:
+            if e.errno in _ACCEPT_RESOURCE_ERRNOS:
+                # socketserver drops the error, the connection stays in the backlog: the listening socket is ready
+                # again at once, the server thread would loop on accept() at 100 % of a core, without a log
+                self._accept_error_log.event('Unable to accept a connection, no resources left (%(error)s): '
+                                             '%(count)d error(s)', error=e.strerror or e)
+                time.sleep(ACCEPT_RETRY_DELAY)
+            raise
 
     def handle_error(self, request: Any, client_address: Any) -> None:
         # socketserver prints the traceback on stderr, out of the logs and without limit: logged instead, one message

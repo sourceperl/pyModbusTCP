@@ -1,6 +1,7 @@
 """ Test of pyModbusTCP.ModbusServer """
 
 import contextlib
+import errno
 import gc
 import io
 import ipaddress
@@ -2059,6 +2060,40 @@ class TestLogThrottle(unittest.TestCase):
         client = ModbusClient(host, port, timeout=2)
         self.addCleanup(client.close)
         self.assertIsNotNone(client.read_holding_registers(0, 1))
+
+    def test_server_no_file_descriptor_left(self) -> None:
+        """accept() fails for lack of resources (EMFILE, no file descriptor left): the server waits before the next
+        try (before, socketserver looped on it at 100 % of a core, without a log), logs it with a rate limit, and
+        serves the waiting clients as soon as the resources are back."""
+        server = ModbusServer('127.0.0.1', 0, no_block=True)
+        host, port = server.start()
+        self.addCleanup(server.stop)
+        assert server._tcp_server is not None
+        listener = server._tcp_server.socket
+        accept = socket.socket.accept
+        tries = []
+        no_fd = [True]
+
+        def accept_or_no_fd_left(sock: socket.socket) -> tuple[socket.socket, Any]:
+            if sock is listener and no_fd[0]:
+                tries.append(time.monotonic())
+                raise OSError(errno.EMFILE, 'Too many open files')
+            return accept(sock)
+
+        with (mock.patch.object(socket.socket, 'accept', accept_or_no_fd_left),
+              self.assertLogs('pyModbusTCP.server', level='ERROR') as logs):
+            client = ModbusClient(host, port, timeout=5.0)
+            self.addCleanup(client.close)
+            self.assertTrue(client.open())  # connected by the kernel, waits in the backlog
+            time.sleep(0.5)
+            no_fd[0] = False
+            # a delay between the tries (ACCEPT_RETRY_DELAY): about 5 in 0.5 s, not thousands
+            self.assertLessEqual(len(tries), 10)
+            self.assertGreaterEqual(len(tries), 2)
+            # the resources are back: the waiting client is served
+            self.assertIsNotNone(client.read_holding_registers(0, 1))
+        self.assertIn('Unable to accept a connection, no resources left (Too many open files): 1 error(s)',
+                      logs.records[0].getMessage())
 
     def test_flush_at_stop(self) -> None:
         """flush() logs the pending events at once and cancels the timer (an owner that stops)."""
