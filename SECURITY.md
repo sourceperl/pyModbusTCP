@@ -188,6 +188,10 @@ other one is never written on the serial line, the master gets the exception 0x0
 respond). The responses of the other functions (diagnostics 0x08, vendor functions, only relayed with `--functions`)
 are written as is: only relay them from a server that you trust with the serial line.
 
+When its relay thread can't be started (no thread left: the resources of the host are exhausted), `mbtcp-rtu2tcp`
+answers a request with the exception 0x0A (gateway path unavailable) at once, drops a broadcast, logs it (one message
+per 10 s at most) and goes on: the next frame tries again.
+
 ### Link-local IPv6 addresses
 
 Every IPv6 interface has a link-local address (`fe80::/10`), only valid on its own link (never routed). Every

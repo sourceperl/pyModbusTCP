@@ -76,6 +76,9 @@ ERRORS SEEN BY THE RTU MASTER
 - The Modbus/TCP server is unreachable, doesn't answer before the timeout
   (-t), or its answer is not consistent with the request (see step 5):
   exception 0x0B "Gateway Target Device Failed To Respond".
+- The relay thread can't be started (no thread left, the resources of the
+  host are exhausted): exception 0x0A "Gateway Path Unavailable" at once
+  (logged), a broadcast is dropped; the next frame tries again.
 
 SERIAL PORT FAILURE
 -------------------
@@ -167,6 +170,7 @@ except ModuleNotFoundError as _exc:
 
 from ..client import ModbusClient
 from ..constants import (
+    EXP_GATEWAY_PATH_UNAVAILABLE,
     EXP_GATEWAY_TARGET_DEVICE_FAILED_TO_RESPOND,
     EXP_ILLEGAL_FUNCTION,
     MB_EXCEPT_ERR,
@@ -342,6 +346,8 @@ class RtuToTcpWorker(SlaveSerialWorkerModel):
         self._bcast_dropped_log = LogThrottle(logger)
         # responses of the server refused by response_matches(): one message per 10 s at most
         self._invalid_resp_log = LogThrottle(logger)
+        # frames not relayed, the relay thread can't be started (no thread left): one message per 10 s at most
+        self._no_relay_log = LogThrottle(logger, level=logging.ERROR)
 
     def stop(self) -> None:
         """Ask the worker loop and the relay thread to exit."""
@@ -354,7 +360,7 @@ class RtuToTcpWorker(SlaveSerialWorkerModel):
             super().run()
         finally:
             self._jobs.put(None)
-            if self._relay_thread is not None:
+            if self._relay_thread is not None and self._relay_thread.ident is not None:
                 # the broadcasts still waiting are sent before the stop, each one ends within the timeout of the client
                 self._relay_thread.join((BROADCAST_BACKLOG + 1) * self.mbus_cli.timeout + 1.0)
             # the events of the relay thread too (dropped broadcasts, invalid responses)
@@ -395,12 +401,26 @@ class RtuToTcpWorker(SlaveSerialWorkerModel):
                 if job.done is not None:
                     job.done.set()
 
-    def _submit(self, job: _RelayJob) -> None:
-        """Queue a job for the relay thread (started at the first one)."""
+    def _submit(self, job: _RelayJob) -> bool:
+        """Queue a job for the relay thread (started at the first one, or again if it ended).
+
+        :returns: False if the relay thread can't be started (no thread left): the job is not queued, the next one
+            tries again
+        """
         if self._relay_thread is None or not self._relay_thread.is_alive():
-            self._relay_thread = Thread(target=self._relay_loop, name='mbtcp-rtu2tcp relay', daemon=True)
-            self._relay_thread.start()
+            thread = Thread(target=self._relay_loop, name='mbtcp-rtu2tcp relay', daemon=True)
+            try:
+                thread.start()
+            except RuntimeError:
+                # never kept: a thread not started can't be joined (stop), nor tell if it runs
+                self._relay_thread = None
+                self._no_relay_log.event('Frame not relayed, the relay thread can\'t be started (no thread left, '
+                                         'resources of the host exhausted): %(count)d frame(s) (last: function '
+                                         '0x%(func_code)02X)', func_code=job.pdu[0])
+                return False
+            self._relay_thread = thread
         self._jobs.put(job)
+        return True
 
     def _relay_broadcast(self, pdu: bytes) -> None:
         """Queue a broadcast for the server, don't wait for it (dropped if BROADCAST_BACKLOG are waiting)."""
@@ -409,12 +429,15 @@ class RtuToTcpWorker(SlaveSerialWorkerModel):
             self._bcast_dropped_log.event('Broadcast dropped, the server is too slow: %(count)d broadcast(s) '
                                           '(%(backlog)d waiting)', backlog=BROADCAST_BACKLOG)
             return
+        # no relay thread: dropped (logged by _submit())
         self._submit(_RelayJob(pdu))
 
     def _relay_and_wait(self, pdu: bytes) -> tuple[bytes | None, int]:
         """Queue a request for the server (after the broadcasts received before it), wait for its result."""
         job = _RelayJob(pdu, done=Event())
-        self._submit(job)
+        if not self._submit(job):
+            # no relay thread: the gateway can't reach the server (logged by _submit())
+            return None, EXP_GATEWAY_PATH_UNAVAILABLE
         assert job.done is not None
         # each request waiting before it ends within the timeout of the client: check the stop flag meanwhile
         while not job.done.wait(IDLE_POLL_DELAY):

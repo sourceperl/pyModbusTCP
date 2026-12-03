@@ -14,6 +14,7 @@ import threading
 import time
 from collections.abc import Generator, Iterator
 from typing import Any
+from unittest import mock
 
 import pytest
 
@@ -1600,6 +1601,66 @@ def test_rtu2tcp_device_id_response_relayed(server: tuple[ModbusServer, int]) ->
         os.write(master_fd, rtu_frame(30, bytes.fromhex('2b0e0100')))
         answer = read_answer(master_fd, 3.0)
     assert answer[:3] == bytes.fromhex('1e2b0e') and b'ACME' in answer and crc16(answer) == 0
+
+
+@contextlib.contextmanager
+def no_relay_thread(refuse: list[bool]) -> Generator[list[threading.ExceptHookArgs], None, None]:
+    """While refuse[0], the relay thread of mbtcp-rtu2tcp can't be started ("can't start new thread", no thread
+    left), the other threads can: yields the exceptions that ended a thread."""
+    start = threading.Thread.start
+    errors: list[threading.ExceptHookArgs] = []
+
+    def start_or_refuse(thread: threading.Thread) -> None:
+        if refuse[0] and thread.name == 'mbtcp-rtu2tcp relay':
+            raise RuntimeError("can't start new thread")
+        start(thread)
+
+    with (mock.patch.object(threading.Thread, 'start', start_or_refuse),
+          mock.patch.object(threading, 'excepthook', errors.append)):
+        yield errors
+
+
+@pytest.mark.skipif(os.name == 'nt', reason='needs a pseudo-terminal (POSIX only)')
+def test_rtu2tcp_no_relay_thread(server: tuple[ModbusServer, int], caplog: pytest.LogCaptureFixture) -> None:
+    """No thread left for the relay thread: a request gets the exception 0x0A (gateway path unavailable) at once, a
+    broadcast is dropped, both logged; the next frame tries again, the gateway goes on."""
+    srv, tcp_port = server
+    srv.store.app.holding_registers.write(0, [0x1234])
+    refuse = [True]
+    with (no_relay_thread(refuse) as errors, caplog.at_level(logging.ERROR, logger='mbtcp-rtu2tcp'),
+          rtu2tcp_gateway(tcp_port, allow_broadcast=True) as (master_fd, worker)):
+        os.write(master_fd, rtu_frame(30, bytes.fromhex('0300000001')))
+        assert read_answer(master_fd, 3.0) == rtu_frame(30, bytes.fromhex('830a'))
+        os.write(master_fd, rtu_frame(0, bytes.fromhex('0600000007')))
+        assert read_answer(master_fd, 0.5) == b''
+        assert not worker.relay_running
+        # resources are back: the next request starts the relay thread
+        refuse[0] = False
+        os.write(master_fd, rtu_frame(30, bytes.fromhex('0300000001')))
+        assert read_answer(master_fd, 3.0) == rtu_frame(30, bytes.fromhex('03021234'))
+        assert worker.relay_running
+    # the broadcast was dropped: the register keeps its value
+    assert srv.store.app.holding_registers.read(0, 1) == [0x1234]
+    messages = [r.getMessage() for r in caplog.records if 'relay thread' in r.getMessage()]
+    # the first one at once, the broadcast at the stop (in the same interval)
+    assert len(messages) == 2, messages
+    assert '1 frame(s) (last: function 0x03)' in messages[0]
+    assert '1 frame(s) (last: function 0x06)' in messages[1]
+    assert errors == []
+
+
+@pytest.mark.skipif(os.name == 'nt', reason='needs a pseudo-terminal (POSIX only)')
+def test_rtu2tcp_no_relay_thread_stop(server: tuple[ModbusServer, int]) -> None:
+    """Stop of the gateway when its relay thread could never be started: run() ends cleanly (before, it joined the
+    thread not started: RuntimeError, the pending logs were lost)."""
+    _srv, tcp_port = server
+    # the gateway stops at the end of the with block: an exception of run() would end its thread (errors)
+    with (no_relay_thread([True]) as errors,
+          rtu2tcp_gateway(tcp_port) as (master_fd, worker)):
+        os.write(master_fd, rtu_frame(30, bytes.fromhex('0300000001')))
+        assert read_answer(master_fd, 3.0) == rtu_frame(30, bytes.fromhex('830a'))
+    assert errors == []
+    assert not worker.relay_running
 
 
 def test_rtu2tcp_filters() -> None:
