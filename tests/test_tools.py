@@ -156,15 +156,6 @@ def test_client_typed_values(server: tuple[ModbusServer, int], capsys: pytest.Ca
         assert status == 2 and error in err and f'usage: mbtcp-client {args[0]}' in err, args
 
 
-def test_client_former_byte_order_option(capsys: pytest.CaptureFixture[str]) -> None:
-    """-b is renamed -B/--byte-order (-b is the baud rate of the serial tools): a clear error, not a silent default."""
-    for args in (['read-holding', '0', '-b', 'CDAB'], ['write-registers', '0', '1', '-b']):
-        with pytest.raises(SystemExit) as exc:
-            cli_tool.main(['-p', '1', *args])
-        assert exc.value.code == 2
-        assert '-b is renamed -B/--byte-order' in capsys.readouterr().err
-
-
 def test_client_coils(server: tuple[ModbusServer, int], capsys: pytest.CaptureFixture[str]) -> None:
     srv, port = server
     base = ['-H', '127.0.0.1', '-p', str(port)]

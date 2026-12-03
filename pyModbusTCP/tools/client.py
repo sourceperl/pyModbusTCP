@@ -77,7 +77,7 @@ import sys
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import Any, TextIO
+from typing import TextIO
 
 from ..client import ModbusClient
 from ..codec import ByteOrder, Codec, DataType
@@ -138,14 +138,6 @@ def bool_value(value: str) -> bool:
     raise argparse.ArgumentTypeError(f'{value!r} is not a coil value (use {_COIL_WORDS_TXT})')
 
 
-class _RenamedOption(argparse.Action):
-    """A former option, renamed: refused with the new name (its "const")."""
-
-    def __call__(self, parser: argparse.ArgumentParser, namespace: argparse.Namespace, values: Any,
-                 option_string: str | None = None) -> None:
-        parser.error(f'{option_string} is renamed {self.const}')
-
-
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog='mbtcp-client', description='Modbus/TCP client for the command line',
                                      epilog='Exit status: 0 success, 1 request failed, 2 invalid parameter, '
@@ -175,9 +167,6 @@ def build_parser() -> argparse.ArgumentParser:
     typed.add_argument('-B', '--byte-order', choices=[o.value for o in ByteOrder], default=None,
                        help='order of the bytes of a value on the registers, A is the most significant byte: '
                             'ABCD big endian (default), CDAB word swap, BADC byte swap, DCBA little endian')
-    # the former short option of --byte-order (before 0.4.0a4): a clear error, -b is the baud rate of the serial tools
-    typed.add_argument('-b', action=_RenamedOption, nargs='?', help=argparse.SUPPRESS,
-                       const='-B/--byte-order')
 
     # read requests
     reads = (('read-coils', 'read coils (function 0x01)', 2000),
