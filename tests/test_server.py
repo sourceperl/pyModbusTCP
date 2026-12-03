@@ -1,6 +1,8 @@
 """ Test of pyModbusTCP.ModbusServer """
 
+import contextlib
 import gc
+import io
 import ipaddress
 import logging
 import signal
@@ -2020,6 +2022,40 @@ class TestLogThrottle(unittest.TestCase):
         self.assertTrue(server.is_running)
         held.close()
         self.assertTrue(wait_for(lambda: not server.active_sessions))
+        client = ModbusClient(host, port, timeout=2)
+        self.addCleanup(client.close)
+        self.assertIsNotNone(client.read_holding_registers(0, 1))
+
+    def test_server_no_thread_for_a_session(self) -> None:
+        """No thread left for the sessions: each client is closed at once, the error is logged with a rate limit (not
+        a traceback per connection on stderr, like socketserver does), the server serves again with the resources."""
+        server = ModbusServer('127.0.0.1', 0, no_block=True)
+        host, port = server.start()
+        self.addCleanup(server.stop)
+        start = threading.Thread.start
+
+        def start_or_refuse(thread: threading.Thread) -> None:
+            if 'process_request_thread' in thread.name:
+                raise RuntimeError("can't start new thread")
+            start(thread)
+
+        stderr = io.StringIO()
+        with (mock.patch.object(threading.Thread, 'start', start_or_refuse), contextlib.redirect_stderr(stderr),
+              self.assertLogs('pyModbusTCP.server', level='ERROR') as logs):
+            for _ in range(5):
+                with socket.create_connection((host, port), timeout=2) as refused:
+                    self.assertEqual(refused.recv(1), b'')
+            self.assertTrue(server.is_running)
+            # the 4 errors of the interval, logged by the stop
+            server.stop()
+        self.assertEqual(stderr.getvalue(), '')
+        messages = [r.getMessage() for r in logs.records]
+        self.assertEqual(len(messages), 2, messages)
+        self.assertIn('Error with a connection: 1 error(s)', messages[0])
+        self.assertIn('Error with a connection: 4 error(s)', messages[1])
+        self.assertIn("can't start new thread", logs.output[0])
+        # the resources are back
+        host, port = server.start()
         client = ModbusClient(host, port, timeout=2)
         self.addCleanup(client.close)
         self.assertIsNotNone(client.read_holding_registers(0, 1))

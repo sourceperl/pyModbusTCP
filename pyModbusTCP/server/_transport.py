@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ipaddress
+import logging
 import socket
 import sys
 import time
@@ -112,6 +113,8 @@ class CustomThreadingTCPServer(ThreadingTCPServer):
         self._rejected_log = LogThrottle(logger)
         self._host_rejected_log = LogThrottle(logger)
         self._evicted_log = LogThrottle(logger)
+        # errors of a connection (handle_error()), like a session thread that can't be started: with its traceback
+        self._connection_error_log = LogThrottle(logger, level=logging.ERROR)
         super().__init__(*args, **kwargs)
 
     def server_bind(self) -> None:
@@ -312,6 +315,12 @@ class CustomThreadingTCPServer(ThreadingTCPServer):
                                     'new client (limit %(limit)d, last: %(evicted)r closed for %(client)r)',
                                     limit=max_connections, evicted=evicted, client=client_address)
         return True
+
+    def handle_error(self, request: Any, client_address: Any) -> None:
+        # socketserver prints the traceback on stderr, out of the logs and without limit: logged instead, one message
+        # per 10 s at most (a connection flood when no thread is left, "can't start new thread", can't flood it)
+        self._connection_error_log.event('Error with a connection: %(count)d error(s) (last from %(client)r)',
+                                         exc_info=True, client=client_address)
 
     def process_request(self, request: Any, client_address: Any) -> None:
         if not self._add_session(request, client_address):
