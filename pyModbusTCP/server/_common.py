@@ -70,7 +70,8 @@ class LogThrottle:
 
     The first event is logged at once. The next ones of the interval are counted, and logged in one message at its end
     by a timer (with the fields of the last one), even if no other event follows: the log always has the whole count of
-    a burst. flush() logs the count at once: call it when the owner stops (the timer is a daemon thread).
+    a burst. flush() logs the count at once: call it when the owner stops (the timer is a daemon thread). If no thread
+    can be started (resources exhausted), event() never fails: the count waits for the next message.
 
     msg is a %-style logging message with named fields only: %(count)d for the number of events, a keyword argument of
     event() for each other one, like event('%(count)d connection(s) rejected (last from %(host)s)', host=host). It is
@@ -112,9 +113,16 @@ class LogThrottle:
             if delay > 0:
                 # one timer per interval: a flood of events never starts more than one thread
                 if self._timer is None:
-                    self._timer = Timer(delay, self.flush)
-                    self._timer.daemon = True
-                    self._timer.start()
+                    timer = Timer(delay, self.flush)
+                    timer.daemon = True
+                    try:
+                        timer.start()
+                    except RuntimeError:
+                        # no thread left (resources exhausted): never an error for the caller (like a server that
+                        # refuses a connection), the count waits for the next message or flush()
+                        pass
+                    else:
+                        self._timer = timer
                 return
         self.flush()
 

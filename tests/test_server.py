@@ -12,7 +12,7 @@ import threading
 import time
 import unittest
 import warnings
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from typing import Any, ClassVar, cast
 from unittest import mock
 
@@ -1984,6 +1984,45 @@ class TestLogThrottle(unittest.TestCase):
         self.assertGreaterEqual(len(logs.records), 4)
         for record in logs.records:
             self.assertTrue(record.exc_info, record.getMessage())
+
+    def test_no_thread_left(self) -> None:
+        """If the timer can't be started (no thread left), event() never fails: the count waits for the next message."""
+        throttle = LogThrottle(self.log)
+        with (mock.patch.object(threading.Timer, 'start', side_effect=RuntimeError("can't start new thread")),
+              self.assertLogs(self.log, level='WARNING') as logs):
+            for _ in range(5):
+                throttle.event('%(count)d event(s)')
+            self.assertIsNone(throttle._timer)
+            throttle._next_time = 0.0  # the interval is over
+            throttle.event('%(count)d event(s)')
+        self.assertEqual([r.getMessage() for r in logs.records], ['1 event(s)', '5 event(s)'])
+
+    def test_server_no_thread_left(self) -> None:
+        """A flood of refused connections when no thread can be started: the server keeps accepting connections."""
+        def wait_for(condition: Callable[[], bool], timeout: float = 2.0) -> bool:
+            deadline = time.monotonic() + timeout
+            while not condition() and time.monotonic() < deadline:
+                time.sleep(0.01)
+            return condition()
+
+        server = ModbusServer('127.0.0.1', 0, no_block=True, max_connections_per_host=1)
+        host, port = server.start()
+        self.addCleanup(server.stop)
+        held = socket.create_connection((host, port))
+        self.addCleanup(held.close)
+        self.assertTrue(wait_for(lambda: len(server.active_sessions) == 1))
+        with (mock.patch.object(threading.Timer, 'start', side_effect=RuntimeError("can't start new thread")),
+              self.assertLogs('pyModbusTCP.server', level='WARNING')):
+            for _ in range(5):
+                with socket.create_connection((host, port), timeout=2) as refused:
+                    # refused: closed by the server at once
+                    self.assertEqual(refused.recv(1), b'')
+        self.assertTrue(server.is_running)
+        held.close()
+        self.assertTrue(wait_for(lambda: not server.active_sessions))
+        client = ModbusClient(host, port, timeout=2)
+        self.addCleanup(client.close)
+        self.assertIsNotNone(client.read_holding_registers(0, 1))
 
     def test_flush_at_stop(self) -> None:
         """flush() logs the pending events at once and cancels the timer (an owner that stops)."""
