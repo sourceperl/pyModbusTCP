@@ -250,6 +250,26 @@ class TestNotifications(unittest.TestCase):
         store.join_notifications()
         self.assertEqual(len(threads), 1)
 
+    def test_threaded_listener_no_thread_left(self) -> None:
+        """subscribe(threaded=True) when no thread can be started: an error, nothing registered, a retry works."""
+        store = MemoryStore(16)
+        calls: list[ChangeEvent] = []
+        with (mock.patch.object(threading.Thread, 'start', side_effect=RuntimeError("can't start new thread")),
+              self.assertRaises(RuntimeError)):
+            store.subscribe(calls.append, threaded=True)
+        with store.transaction(client_ctx()) as tx:
+            tx.write(H, 0, [1])
+        self.assertEqual(calls, [])
+        # resources are back: the listener of the retry gets the events, the failed one was never registered
+        store.subscribe(calls.append, threaded=True)
+        with store.transaction(client_ctx()) as tx:
+            tx.write(H, 0, [2])
+        # not join_notifications(): with a queue left without its thread, it would never return
+        deadline = time.monotonic() + 2.0
+        while not calls and time.monotonic() < deadline:
+            time.sleep(0.01)
+        self.assertEqual([event.changes[0].new for event in calls], [2])
+
     def test_listener_can_use_the_store(self) -> None:
         """A listener runs after the commit, without the lock: it can answer a command (no deadlock)."""
         store = MemoryStore(16)

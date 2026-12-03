@@ -211,6 +211,8 @@ class DataStore(ABC):
             and two events can come in another order than their commits (a listener that keeps the last value of an
             address can keep the older one)
         :returns: a function to call to unsubscribe
+        :raises RuntimeError: if the thread of the threaded listeners can't be started (no thread left):
+            the listener is not registered, a later call tries again
         """
 
     @property
@@ -514,11 +516,14 @@ class MemoryStore(DataStore):
     def subscribe(self, listener: Listener, app_writes: bool = False, threaded: bool = False) -> Callable[[], None]:
         entry = _ListenerEntry(listener, app_writes, threaded)
         with self._listeners_lock:
-            self._listeners.append(entry)
             if threaded and self._notify_queue is None:
-                self._notify_queue = queue.Queue(maxsize=self.notify_queue_size)
-                threading.Thread(target=self._notify_loop, args=(self._notify_queue,), daemon=True,
+                notify_queue: queue.Queue[tuple[Listener, ChangeEvent]] = queue.Queue(maxsize=self.notify_queue_size)
+                # the thread first: if it can't be started (RuntimeError, no thread left), nothing is registered and
+                # a later subscribe() tries again (a queue without its thread would never call a listener)
+                threading.Thread(target=self._notify_loop, args=(notify_queue,), daemon=True,
                                  name='MemoryStore notifications').start()
+                self._notify_queue = notify_queue
+            self._listeners.append(entry)
 
         def unsubscribe() -> None:
             with self._listeners_lock:
