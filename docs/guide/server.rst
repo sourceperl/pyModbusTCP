@@ -257,6 +257,22 @@ A wrapper is a store stacked on another one, that checks each access of a client
   ``return``) refuses the access too ("illegal data address").
 - Derive :class:`~pyModbusTCP.server.StoreWrapper` and override its ``check()`` method for other rules.
 
+A rule on the client tests ``ctx.client.ip`` (an ``ipaddress`` object, ``None`` if the address is not an IP address)
+rather than the text of ``ctx.client.address``: an address has several texts (``'2001:DB8:0::1'`` and
+``'2001:db8::1'`` are one address, two different ``str``), and a network is tested with ``in``. An IPv4 client of a
+dual-stack server is an ``IPv4Address`` there, like for ``allowed_hosts`` and ``AccessControl``:
+
+.. code-block:: python
+
+    from ipaddress import ip_network
+
+    SCADA = ip_network('192.168.1.0/28')
+
+    def check(ctx, access, space, address, count):
+        return access == 'read' or ctx.client.ip in SCADA
+
+    store = Guard(MemoryStore(), check)
+
 The rules only apply to the clients: the application (``store.app``) always has a full access. A refused access
 raises an exception in the transaction: everything the request wrote is restored.
 

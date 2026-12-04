@@ -36,6 +36,23 @@ def client_ip(client_address: Any) -> ipaddress.IPv4Address | ipaddress.IPv6Addr
     return ip
 
 
+def client_address_text(address: Any) -> str:
+    """The address of a client as the application sees it (ClientInfo.address): an IPv4 client of a dual-stack IPv6
+    socket (::ffff:a.b.c.d) in its IPv4 form, any other address as the socket gives it (an IPv6 address, a link-local
+    one with its zone id: "fe80::1%eth0").
+
+    The filters of the server (allowed_hosts, AccessControl, host_key()) see the client the same way (client_ip()): a
+    rule of the application written with the IPv4 address of a client (a Guard, a handler, a listener) matches it on a
+    dual-stack server too.
+    """
+    text = str(address)
+    try:
+        ip = ipaddress.IPv6Address(text)
+    except ValueError:
+        return text
+    return text if ip.ipv4_mapped is None else str(ip.ipv4_mapped)
+
+
 def is_wildcard_address(address: str) -> bool:
     """Return True for the wildcard address of bind() (every interface): 0.0.0.0, ::, and ::ffff:0.0.0.0, the IPv4
     wildcard on a dual-stack IPv6 socket (every IPv4 interface on Linux).

@@ -2,19 +2,34 @@
 
 from __future__ import annotations
 
+import ipaddress
+
+from ._common import client_ip
 from .frames import Frame
 
 
 class ClientInfo:
     """The client of a request: its IP address and TCP port (the client of a RequestContext).
 
-    :param address: IP address of the client (an IPv4-mapped client is given in IPv4 form)
+    :param address: IP address of the client: an IPv4 client of a dual-stack IPv6 server (::ffff:a.b.c.d) is given
+        in its IPv4 form ('192.168.1.10'), a link-local IPv6 client with its zone id ('fe80::1%eth0')
     :param port: TCP port of the client
+
+    For an access rule, compare ip (an ipaddress object) rather than the text of address: an IP address has several
+    texts ('2001:DB8:0::1' and '2001:db8::1' are the same address, not the same str), and a network is tested with
+    ``in`` (``ctx.client.ip in ipaddress.ip_network('192.168.1.0/24')``).
     """
 
     def __init__(self, address: str = '', port: int = 0) -> None:
         self.address = address
         self.port = port
+
+    @property
+    def ip(self) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+        """The IP address of the client as an ipaddress object, as the filters of the server see it (allowed_hosts,
+        AccessControl): an IPv4 client of a dual-stack server is an IPv4Address, the zone id of a link-local address
+        is dropped (an IP network can't tell the interface of a client). None if address is not an IP address."""
+        return client_ip((self.address,))
 
     def __repr__(self) -> str:
         return f'ClientInfo(address={self.address!r}, port={self.port!r})'

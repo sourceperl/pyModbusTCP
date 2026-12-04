@@ -23,7 +23,9 @@ from pyModbusTCP.client import ModbusClient
 from pyModbusTCP.server import (
     AccessControl,
     ChangeEvent,
+    ClientInfo,
     DeviceIdentification,
+    Guard,
     MemoryStore,
     ModbusServer,
     Request,
@@ -119,6 +121,73 @@ class TestModbusServer(unittest.TestCase):
             service._send_all(b'frame')
         except ModbusServer.NetworkError:
             self.fail("NetworkError was unexpectedly raised!")
+
+    def test_client_address_of_a_dual_stack_server(self) -> None:
+        """ClientInfo.address: an IPv4 client of a dual-stack socket in IPv4 form, as the filters see it (audit S-1).
+
+        A rule of the application written with the IPv4 address (a Guard here) must match it, never its ::ffff: form.
+        """
+        seen: list[str] = []
+
+        def check(ctx: RequestContext, access: str, space: Space, address: int, count: int) -> bool:
+            seen.append(ctx.client.address)
+            return access == 'read' or ctx.client.address == '192.168.1.10'
+
+        server = ModbusServer(store=Guard(MemoryStore(16), check))
+
+        class FakeSock:
+            """A connection of peer: one write single register request (0x06), then the end of the stream."""
+            def __init__(self, peer: tuple[Any, ...]) -> None:
+                self.peer = peer
+                self.data = bytes.fromhex('00010000000601060000002a')
+                self.sent = b''
+
+            def getpeername(self) -> tuple[Any, ...]:
+                return self.peer
+
+            def settimeout(self, _timeout: float) -> None:
+                pass
+
+            def recv(self, size: int) -> bytes:
+                chunk, self.data = self.data[:size], self.data[size:]
+                return chunk
+
+            def sendall(self, data: bytes) -> None:
+                self.sent += data
+
+            def close(self) -> None:
+                pass
+
+        tcp_server = mock.Mock(idle_timeout=None, request_timeout=None, engine=server._engine)
+        for peer, address in ((('::ffff:192.168.1.10', 40000, 0, 0), '192.168.1.10'),
+                              (('192.168.1.10', 40001), '192.168.1.10'),
+                              (('::ffff:10.0.0.66', 40002, 0, 0), '10.0.0.66'),
+                              (('2001:db8::1', 40003, 0, 0), '2001:db8::1'),
+                              (('fe80::1%eth0', 40004, 0, 3), 'fe80::1%eth0')):
+            with self.subTest(peer=peer):
+                sock = FakeSock(peer)
+                handler = ModbusServer.ModbusRequestHandler.__new__(ModbusServer.ModbusRequestHandler)
+                handler.request, handler.client_address, handler.server = sock, peer, tcp_server
+                handler.setup()
+                handler.handle()
+                self.assertEqual(seen[-1], address)
+                # the write is allowed for 192.168.1.10 only, in both forms (echo), refused for the others (86 02)
+                allowed = address == '192.168.1.10'
+                self.assertEqual(sock.sent[7:].hex(), '060000002a' if allowed else '8602')
+
+    def test_client_info_ip(self) -> None:
+        """ClientInfo.ip: the address as an ipaddress object, as the filters see it, for the access rules."""
+        for address, expected in (('192.168.1.10', ipaddress.IPv4Address('192.168.1.10')),
+                                  ('::ffff:192.168.1.10', ipaddress.IPv4Address('192.168.1.10')),
+                                  ('2001:DB8:0::1', ipaddress.IPv6Address('2001:db8::1')),
+                                  ('fe80::1%eth0', ipaddress.IPv6Address('fe80::1')),
+                                  ('', None), ('not-an-ip', None)):
+            with self.subTest(address=address):
+                self.assertEqual(ClientInfo(address, 502).ip, expected)
+        # a rule on a network: the IPv4 client of a dual-stack server is in its IPv4 network
+        scada = ipaddress.ip_network('192.168.1.0/28')
+        self.assertIn(ClientInfo('::ffff:192.168.1.10').ip, scada)
+        self.assertNotIn(ClientInfo('192.168.1.20').ip, scada)
 
     def test_start_doesnt_alter_socketserver_classes(self) -> None:
         """ModbusServer must not change class attributes of the stdlib socketserver classes."""
@@ -1461,6 +1530,9 @@ class TestDualStackOption(unittest.TestCase):
                     self.assertEqual(ModbusClient('::1', port, timeout=2).read_holding_registers(0), [0])
                     ipv4_client = ModbusClient('127.0.0.1', port, timeout=2)
                     self.assertEqual(ipv4_client.read_holding_registers(0) is not None, dual_stack)
+                    if dual_stack:
+                        # an IPv4 client of the dual-stack socket, in its IPv4 form (audit S-1)
+                        self.assertIn('127.0.0.1', [address for address, _ in server.active_sessions])
                     ipv4_client.close()
                 finally:
                     server.stop()

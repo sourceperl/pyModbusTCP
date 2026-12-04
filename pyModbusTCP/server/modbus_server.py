@@ -22,7 +22,13 @@ from ..constants import (
     WRITE_FUNCTION_CODES,
 )
 from . import _transport, _validators, errors, frames, session
-from ._common import HOST_IPV6_PREFIX, LogThrottle, flush_log_throttles, logger
+from ._common import (
+    HOST_IPV6_PREFIX,
+    LogThrottle,
+    client_address_text,
+    flush_log_throttles,
+    logger,
+)
 from ._transport import CustomThreadingTCPServer
 from .device_id import DeviceIdentification
 from .errors import (
@@ -385,11 +391,15 @@ class ModbusServer:
 
     @property
     def active_sessions(self) -> list[tuple[str, int]]:
-        """Return the (address, port) of the clients of all active sessions (empty if server is stopped)."""
+        """Return the (address, port) of the clients of all active sessions (empty if server is stopped).
+
+        The address is the one of ClientInfo.address: an IPv4 client of a dual-stack server in its IPv4 form.
+        """
         tcp_server = self._tcp_server
         if tcp_server is None:
             return []
-        return [tuple(client_address[:2]) for _, client_address in tcp_server.active_sessions()]
+        return [(client_address_text(client_address[0]), client_address[1])
+                for _, client_address in tcp_server.active_sessions()]
 
     def shutdown_sessions(self) -> int:
         """Call shutdown() on every active session (client connection).

@@ -135,6 +135,11 @@ Revision history for pyModbusTCP
     Since 0.4.0a4 (for the testers of the pre-releases, details above):
 
     - server: a request of a standard function with bytes after its fields gets the exception 0x03 (breaking).
+    - server: ClientInfo.address (ctx.client.address) of an IPv4 client of a dual-stack IPv6 server is its IPv4 form
+      ('192.168.1.10', it was '::ffff:192.168.1.10'), like in active_sessions, as documented and as allowed_hosts
+      and AccessControl see it: a Guard, a handler or a listener that compares it with an IPv4 address matches it
+      (security). ClientInfo.ip gives it as an ipaddress object, the form to use in an access rule
+      (ctx.client.ip in ip_network('192.168.1.0/24')).
     - server: ipv6=True is IPv6 only on every system, dual_stack=True (--dual-stack) for the IPv4 clients too
       (breaking on Linux, security: '::' no longer opens the IPv4 interfaces by surprise).
     - server: 0x2B with another MEI type, or without device_id, gets the exception 0x01 instead of 0x02 (breaking).

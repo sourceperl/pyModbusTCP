@@ -17,6 +17,7 @@ from ._common import (
     HOST_IPV6_PREFIX,
     LogThrottle,
     _IPNetwork,
+    client_address_text,
     client_ip,
     host_key,
     is_wildcard_address,
@@ -480,8 +481,11 @@ class ModbusRequestHandler(BaseRequestHandler):
         # the server that created this handler (BaseRequestHandler.server is typed BaseServer)
         server = cast(CustomThreadingTCPServer, self.server)
         try:
-            # update server info structure
-            (session_data.client.address, session_data.client.port) = self.request.getpeername()[:2]
+            # update server info structure: an IPv4 client of a dual-stack socket in its IPv4 form, as the filters of
+            # the server see it (see client_address_text())
+            address, port = self.request.getpeername()[:2]
+            session_data.client.address = client_address_text(address)
+            session_data.client.port = port
             # debug message
             logger.debug('Accept new connection from %r', session_data.client)
             # main processing loop
