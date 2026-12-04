@@ -94,7 +94,8 @@ every slave of the serial line. The gateway handles each request itself (it is
 the fallback handler of ModbusServer), so it applies its own filters:
 - By default the server only listens on localhost; use -H to listen on the
   address of the network interface that needs it (or 0.0.0.0 for all of them,
-  -6 for IPv6: like -6 -H ::1, or -6 -H :: for every interface).
+  -6 for IPv6: like -6 -H ::1, or -6 -H :: for every IPv6 interface, with
+  --dual-stack to also accept the IPv4 clients on it).
 - -A/--allow (repeatable) restricts the clients to some IP addresses or
   networks (like -A 192.168.1.10 -A 10.0.0.0/24), others are disconnected.
 - Only the standard functions that read and write data are relayed by
@@ -212,6 +213,7 @@ from threading import Condition, Event, Lock
 
 from ._common import (
     DEFAULT_FUNCTIONS,
+    DUAL_STACK_HELP,
     PORT_502_HELP,
     READ_ONLY_FUNCTIONS,
     SERIAL_MISSING_MSG,
@@ -973,6 +975,7 @@ def main(argv: list[str] | None = None) -> int:
                         help='listen address (default: localhost), 0.0.0.0 for every IPv4 interface')
     parser.add_argument('-p', '--port', type=tcp_port, default=5020, help='TCP port (default: 5020)')
     parser.add_argument('-6', '--ipv6', action='store_true', help='use IPv6 (like -6 -H ::1)')
+    parser.add_argument('--dual-stack', action='store_true', help=DUAL_STACK_HELP)
     parser.add_argument('-A', '--allow', action='append', type=ip_or_network, metavar='IP_OR_NETWORK',
                         help='allowed client IP address or network (like 10.0.0.0/24), repeatable '
                              '(default: every client)')
@@ -1054,7 +1057,8 @@ def main(argv: list[str] | None = None) -> int:
         # start modbus server: no local function, every request goes to the fallback that relays it
         logger.info('Start modbus server (%s, %d)', args.host, args.port)
         # note: the serial worker applies the function filter and the read-only mode itself (broadcast, MEI types...)
-        srv = ModbusServer(host=args.host, port=args.port, no_block=True, ipv6=args.ipv6, store=MemoryStore(size=0),
+        srv = ModbusServer(host=args.host, port=args.port, no_block=True, ipv6=args.ipv6,
+                           dual_stack=args.dual_stack, store=MemoryStore(size=0),
                            functions={}, idle_timeout=args.idle_timeout,
                            fallback=serial_worker.relay_request,
                            allowed_hosts=args.allow, max_connections=args.max_connections,

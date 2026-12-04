@@ -67,6 +67,25 @@ def named_host_address(server_address: Any, family: int) -> Any:
     return sockaddr
 
 
+def set_ipv6_only(sock: socket.socket, ipv6_only: bool) -> None:
+    """Set IPV6_V6ONLY on an IPv6 socket, before its bind(): IPv6 clients only, or IPv4 clients too (dual stack).
+
+    Always set, never left to the system: its default differs (off on Linux, where '::' would also take the IPv4
+    clients unless net.ipv6.bindv6only=1; on on Windows and the BSDs), so the clients that reach a server listening on
+    '::' would depend on the host. An IPv4 client of a dual-stack socket comes as an IPv4-mapped address
+    (::ffff:a.b.c.d).
+
+    :raises OSError: if the system can't do it (like a dual stack on a host without IPv4)
+    """
+    option = getattr(socket, 'IPV6_V6ONLY', None)
+    if option is None:
+        # a system without the option has no dual stack: an IPv6 socket only takes the IPv6 clients
+        if not ipv6_only:
+            raise OSError('dual stack not supported on this system (no IPV6_V6ONLY socket option)')
+        return
+    sock.setsockopt(socket.IPPROTO_IPV6, option, int(ipv6_only))
+
+
 # accept() fails for lack of resources: no file descriptor left in the process (EMFILE) or the system (ENFILE), no
 # buffer or memory (ENOBUFS, ENOMEM), and their Windows codes (WSAEMFILE, WSAENOBUFS)
 _ACCEPT_RESOURCE_ERRNOS = frozenset(code for code in (
@@ -90,6 +109,8 @@ class CustomThreadingTCPServer(ThreadingTCPServer):
     # listen backlog: the socketserver default (5) makes a burst of simultaneous connections wait for a TCP SYN
     # retransmission (1 s or more) as soon as the accept loop is a bit late
     request_queue_size: int = 128
+    # IPv6 socket: also accept the IPv4 clients (False: IPv6 clients only, on every system, see server_bind())
+    dual_stack: bool = False
     # these 5 settings are set by ModbusServer.start(), then updated by its setters (see ModbusServer.__init__())
     max_connections: int | None = None
     # with max_connections reached, close the most idle session for a new client instead of refusing it
@@ -102,9 +123,10 @@ class CustomThreadingTCPServer(ThreadingTCPServer):
     allowed_networks: tuple[_IPNetwork, ...] | None = None
     engine: Callable[[SessionData], None]
 
-    def __init__(self, *args: Any, ipv6: bool = False, **kwargs: Any) -> None:
+    def __init__(self, *args: Any, ipv6: bool = False, dual_stack: bool = False, **kwargs: Any) -> None:
         # must be set before ThreadingTCPServer.__init__(), which creates the socket from it
         self.address_family = socket.AF_INET6 if ipv6 else socket.AF_INET
+        self.dual_stack = dual_stack
         # active sessions (a session = a client TCP connection with its thread): socket -> client address
         self._active_sessions: dict[socket.socket, Any] = {}
         # number of active sessions of each client host (see host_key()), protected by the sessions lock
@@ -135,6 +157,7 @@ class CustomThreadingTCPServer(ThreadingTCPServer):
         if sys.platform == 'win32':
             self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
         if self.address_family == socket.AF_INET6:
+            set_ipv6_only(self.socket, not self.dual_stack)
             self.server_address = ipv6_bind_address(self.server_address)
         self.server_address = named_host_address(self.server_address, self.address_family)
         super().server_bind()

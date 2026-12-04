@@ -952,9 +952,11 @@ def test_tcp2rtu_refused_requests_log_throttle(caplog: pytest.LogCaptureFixture)
 
 @pytest.mark.skipif(os.name == 'nt', reason='needs a pseudo-terminal (POSIX only)')
 @pytest.mark.parametrize('args, expected', [
-    ([], {'host': 'localhost', 'ipv6': False, 'idle_timeout': 300.0}),
-    (['-6', '-H', '::1', '--idle-timeout', '12.5'], {'host': '::1', 'ipv6': True, 'idle_timeout': 12.5}),
-    (['--ipv6', '-H', '::'], {'host': '::', 'ipv6': True, 'idle_timeout': 300.0}),
+    ([], {'host': 'localhost', 'ipv6': False, 'dual_stack': False, 'idle_timeout': 300.0}),
+    (['-6', '-H', '::1', '--idle-timeout', '12.5'], {'host': '::1', 'ipv6': True, 'dual_stack': False,
+                                                     'idle_timeout': 12.5}),
+    (['--ipv6', '-H', '::'], {'host': '::', 'ipv6': True, 'dual_stack': False, 'idle_timeout': 300.0}),
+    (['-6', '-H', '::', '--dual-stack'], {'host': '::', 'ipv6': True, 'dual_stack': True, 'idle_timeout': 300.0}),
 ])
 def test_tcp2rtu_server_settings(args: list[str], expected: dict[str, Any], monkeypatch: pytest.MonkeyPatch,
                                  caplog: pytest.LogCaptureFixture) -> None:
@@ -994,6 +996,37 @@ def test_ipv6_host_needs_ipv6_flag(tool: str, host: str, capsys: pytest.CaptureF
         module.main(args)
     assert exc.value.code == 2
     assert f'-H {host} is an IPv6 address: add -6' in capsys.readouterr().err
+
+
+@pytest.mark.parametrize('tool', ['server', 'tcp_to_rtu_gw'])
+def test_dual_stack_needs_ipv6_flag(tool: str, capsys: pytest.CaptureFixture[str]) -> None:
+    """--dual-stack without -6: a clear message (an IPv4 socket only takes IPv4 clients), exit status 2."""
+    if tool != 'server':
+        pytest.importorskip('serial')
+    import importlib
+    module = importlib.import_module('pyModbusTCP.tools.' + tool)
+    args = ['-H', '0.0.0.0', '--dual-stack'] + ([] if tool == 'server' else ['/dev/null'])
+    with pytest.raises(SystemExit) as exc:
+        module.main(args)
+    assert exc.value.code == 2
+    assert '--dual-stack needs -6' in capsys.readouterr().err
+
+
+def test_server_tool_dual_stack(monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
+    """mbtcp-server -6 [--dual-stack]: the option reaches ModbusServer (IPv6 only without it)."""
+    from pyModbusTCP.tools import server as server_tool
+    servers: list[ModbusServer] = []
+
+    class RecordedServer(ModbusServer):
+        def start(self) -> Any:
+            servers.append(self)
+            raise ModbusServer.NetworkError('not started (test)')
+
+    monkeypatch.setattr(server_tool, 'ModbusServer', RecordedServer)
+    with caplog.at_level(logging.CRITICAL):
+        assert server_tool.main(['-6', '-H', '::', '-p', str(free_port())]) == 2
+        assert server_tool.main(['-6', '-H', '::', '--dual-stack', '-p', str(free_port())]) == 2
+    assert [(s.ipv6, s.dual_stack) for s in servers] == [(True, False), (True, True)]
 
 
 def test_tcp2rtu_invalid_allow(capsys: pytest.CaptureFixture[str]) -> None:

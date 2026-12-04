@@ -44,6 +44,9 @@ Revision history for pyModbusTCP
     - function 0x2B: a MEI type other than 0x0E (read device identification), or a read device identification on a
       server without device_id, gets the exception 0x01 (illegal function, a function the server doesn't support, like
       mbtcp-tcp2rtu answers a filtered MEI type) instead of 0x02 (illegal data address).
+    - ipv6=True: the server only accepts IPv6 clients, on every system (IPV6_V6ONLY is always set, it was left to the
+      system default: a dual stack on Linux, where '::' also accepted the IPv4 clients). dual_stack=True (--dual-stack
+      for mbtcp-server and mbtcp-tcp2rtu, with -6) accepts the IPv4 clients too.
     - the typed shortcuts of the store take a byte_order (ByteOrder, default ABCD) instead of big_endian.
     - a ModbusException subclass with a code out of 1 to 255 is refused at its definition (ValueError).
     - the check function of a Guard must return True to allow an access: any other value (None included) refuses it.
@@ -132,6 +135,8 @@ Revision history for pyModbusTCP
     Since 0.4.0a4 (for the testers of the pre-releases, details above):
 
     - server: a request of a standard function with bytes after its fields gets the exception 0x03 (breaking).
+    - server: ipv6=True is IPv6 only on every system, dual_stack=True (--dual-stack) for the IPv4 clients too
+      (breaking on Linux, security: '::' no longer opens the IPv4 interfaces by surprise).
     - server: 0x2B with another MEI type, or without device_id, gets the exception 0x01 instead of 0x02 (breaking).
     - mbtcp-tcp2rtu: a request of a standard function must have exactly the size of its fields (breaking), the
       broadcasts are checked like a slave would, a read device identification response must have exactly its objects.

@@ -401,6 +401,16 @@ The arguments after ``no_block`` are keyword-only: ``ModbusServer('192.168.1.10'
 (``no_block``, ``ipv6``, ``read_only``, ``evict_idle``) is a ``bool`` only (``TypeError`` for ``1``, ``0`` or ``None``),
 like the flags of the client.
 
+An IPv6 server (``ipv6=True``) only accepts IPv6 clients, on every system: on ``'::'``, it listens on every IPv6
+interface and never on the IPv4 ones (the option ``IPV6_V6ONLY`` of its socket is always set, never left to the system
+default, which is a dual stack on Linux). ``dual_stack=True`` accepts the IPv4 clients too, as IPv4-mapped addresses
+(``::ffff:192.168.1.10``):
+
+.. code-block:: python
+
+    server = ModbusServer(host='::', port=5020, ipv6=True)                    # every IPv6 interface, no IPv4
+    server = ModbusServer(host='::', port=5020, ipv6=True, dual_stack=True)   # every IPv6 and IPv4 interface
+
 An IPv6 client host is a /64 network by default: a host usually gets a whole /64 and can use any of its addresses,
 so counting by address (``ipv6_host_prefix=128``) only fits a network where a host can't choose its addresses (static
 addresses, no SLAAC, source address filtering on the switches). The clients of one IPv6 LAN share a /64, like the

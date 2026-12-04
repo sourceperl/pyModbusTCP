@@ -31,6 +31,11 @@ from pyModbusTCP.server import (
     Space,
 )
 from pyModbusTCP.server._common import LogThrottle, flush_log_throttles
+from pyModbusTCP.server._transport import (
+    CustomThreadingTCPServer,
+    ModbusRequestHandler,
+    set_ipv6_only,
+)
 
 
 class TestModbusServer(unittest.TestCase):
@@ -1367,6 +1372,98 @@ def first_socket_family(**server_kwargs: Any) -> int:
             pass
     server.stop()
     return families[0]
+
+
+def dual_stack_available() -> bool:
+    """True if this machine can bind a dual-stack IPv6 socket and reach it over IPv4 (127.0.0.1)."""
+    if not ipv6_available():
+        return False
+    try:
+        with socket.socket(socket.AF_INET6, socket.SOCK_STREAM) as s:
+            s.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+            s.bind(('::', 0))
+            s.listen(1)
+            with socket.create_connection(('127.0.0.1', s.getsockname()[1]), timeout=2):
+                pass
+        return True
+    except OSError:
+        return False
+
+
+class TestDualStackOption(unittest.TestCase):
+    """IPV6_V6ONLY is always set on an IPv6 server, never left to the system default (a dual stack on Linux)."""
+
+    def test_default_is_ipv6_only(self) -> None:
+        self.assertFalse(ModbusServer(host='::', ipv6=True).dual_stack)
+        self.assertIn('dual_stack=False', repr(ModbusServer(host='::', ipv6=True)))
+        self.assertTrue(ModbusServer(host='::', ipv6=True, dual_stack=True).dual_stack)
+
+    def test_dual_stack_needs_ipv6(self) -> None:
+        with self.assertRaisesRegex(ValueError, 'needs ipv6=True'):
+            ModbusServer(host='0.0.0.0', dual_stack=True)
+
+    def test_dual_stack_is_a_bool(self) -> None:
+        for value in (1, 0, None, 'yes'):
+            with self.subTest(value=value), self.assertRaises(TypeError):
+                ModbusServer(host='::', ipv6=True, dual_stack=value)  # type: ignore[arg-type]
+
+    def test_start_passes_the_setting(self) -> None:
+        for ipv6, dual_stack, expected in ((True, False, False), (True, True, True), (False, False, False)):
+            with self.subTest(ipv6=ipv6, dual_stack=dual_stack):
+                server = ModbusServer(host='::' if ipv6 else '0.0.0.0', port=0, no_block=True, ipv6=ipv6,
+                                      dual_stack=dual_stack)
+                factory = mock.Mock(side_effect=OSError('not created (test)'))
+                server.CustomThreadingTCPServer = factory
+                with self.assertRaises(ModbusServer.NetworkError):
+                    server.start()
+                self.assertIs(factory.call_args.kwargs['dual_stack'], expected)
+
+    def test_option_set_before_bind(self) -> None:
+        """server_bind() sets IPV6_V6ONLY (1, or 0 for a dual stack) before the bind(), on every system."""
+        for dual_stack, expected in ((False, 1), (True, 0)):
+            with self.subTest(dual_stack=dual_stack), mock.patch('socket.socket') as socket_class:
+                sock = socket_class.return_value
+                sock.getsockname.return_value = ('::', 5020, 0, 0)
+                tcp_server = CustomThreadingTCPServer(('::', 0), ModbusRequestHandler, bind_and_activate=False,
+                                                      ipv6=True, dual_stack=dual_stack)
+                tcp_server.server_bind()
+                calls = [c for c in sock.mock_calls if c[0] in ('setsockopt', 'bind')]
+                option = mock.call.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, expected)
+                self.assertIn(option, calls)
+                self.assertLess(calls.index(option), calls.index(mock.call.bind(('::', 0))))
+
+    def test_ipv4_socket_untouched(self) -> None:
+        with mock.patch('socket.socket') as socket_class:
+            sock = socket_class.return_value
+            sock.getsockname.return_value = ('127.0.0.1', 5020)
+            CustomThreadingTCPServer(('127.0.0.1', 0), ModbusRequestHandler, bind_and_activate=False).server_bind()
+            self.assertNotIn(socket.IPPROTO_IPV6, [c.args[0] for c in sock.setsockopt.call_args_list])
+
+    def test_no_option_on_the_system(self) -> None:
+        """Without IPV6_V6ONLY, an IPv6 socket is IPv6 only: a dual stack is refused (OSError), not silently lost."""
+        sock = mock.Mock()
+        with mock.patch('socket.IPV6_V6ONLY', new=None):
+            set_ipv6_only(sock, True)
+            with self.assertRaisesRegex(OSError, 'dual stack not supported'):
+                set_ipv6_only(sock, False)
+        sock.setsockopt.assert_not_called()
+
+    @unittest.skipUnless(dual_stack_available(), 'no dual-stack IPv6 socket on this machine')
+    def test_real_ipv6_only_and_dual_stack(self) -> None:
+        for dual_stack in (False, True):
+            with self.subTest(dual_stack=dual_stack):
+                server = ModbusServer(host='::', port=0, ipv6=True, dual_stack=dual_stack, no_block=True)
+                _, port = server.start()
+                try:
+                    assert server._tcp_server is not None
+                    v6only = server._tcp_server.socket.getsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY)
+                    self.assertEqual(bool(v6only), not dual_stack)
+                    self.assertEqual(ModbusClient('::1', port, timeout=2).read_holding_registers(0), [0])
+                    ipv4_client = ModbusClient('127.0.0.1', port, timeout=2)
+                    self.assertEqual(ipv4_client.read_holding_registers(0) is not None, dual_stack)
+                    ipv4_client.close()
+                finally:
+                    server.stop()
 
 
 class TestIPv6Option(unittest.TestCase):

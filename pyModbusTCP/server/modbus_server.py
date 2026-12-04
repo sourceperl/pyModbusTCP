@@ -59,7 +59,7 @@ class ModbusServer:
     _validate_allowed_hosts = staticmethod(_validators.validate_allowed_hosts)
 
     def __init__(self, host: str = 'localhost', port: int = MODBUS_PORT, no_block: bool = False, *, ipv6: bool = False,
-                 store: DataStore | Mapping[int, DataStore] | None = None,
+                 dual_stack: bool = False, store: DataStore | Mapping[int, DataStore] | None = None,
                  functions: Mapping[int, FunctionHandler] | None = None, fallback: FunctionHandler | None = None,
                  device_id: DeviceIdentification | None = None,
                  request_timeout: float | None = 30.0, idle_timeout: float | None = 300,
@@ -76,15 +76,16 @@ class ModbusServer:
 
         The access control and limit settings (allowed_hosts, read_only, max_connections, max_connections_per_host,
         ipv6_host_prefix, request_timeout and idle_timeout) are also properties: a new value is checked like in the
-        constructor and applies at once to a running server (see each property). host, port and ipv6 apply at the
-        next start().
+        constructor and applies at once to a running server (see each property). host, port, ipv6 and dual_stack
+        apply at the next start().
 
-        :param host: hostname or IPv4/IPv6 address to listen on (default is 'localhost'), '0.0.0.0' (or '::' with\
-            ipv6=True) for every interface; an empty host, or an IPv4 address in a legacy form that bind() reads as\
-            another address ('0' is 0.0.0.0, '192.168.010.1' is 192.168.8.1), is refused (ValueError); a link-local\
-            IPv6 address with its interface only ('fe80::1%eth0': the server only listens on this link); a hostname is\
-            resolved by start(), once, and refused if it resolves to the wildcard address (0.0.0.0 or ::, write it\
-            as an IP address to listen on every interface)
+        :param host: hostname or IPv4/IPv6 address to listen on (default is 'localhost'), '0.0.0.0' for every IPv4\
+            interface, '::' with ipv6=True for every IPv6 interface (and the IPv4 ones too with dual_stack=True); an\
+            empty host, or an IPv4 address in a legacy form that bind() reads as another address ('0' is 0.0.0.0,\
+            '192.168.010.1' is 192.168.8.1), is refused (ValueError); a link-local IPv6 address with its interface\
+            only ('fe80::1%eth0': the server only listens on this link); a hostname is resolved by start(), once, and\
+            refused if it resolves to the wildcard address (0.0.0.0 or ::, write it as an IP address to listen on\
+            every interface)
         :type host: str
         :param port: TCP port number (default is 502), use 0 to let the OS choose a free port
         :type port: int
@@ -92,6 +93,11 @@ class ModbusServer:
         :type no_block: bool
         :param ipv6: use ipv6 stack (default is False)
         :type ipv6: bool
+        :param dual_stack: with ipv6=True, also accept the IPv4 clients on the IPv6 socket (like '::' for every IPv4\
+            and IPv6 interface), given as IPv4-mapped addresses (::ffff:a.b.c.d). Default False: an IPv6 server only\
+            accepts IPv6 clients, on every system (IPV6_V6ONLY is always set, never left to the system default,\
+            which is a dual stack on Linux). ValueError without ipv6=True
+        :type dual_stack: bool
         :param store: the data store of the server (default: a new MemoryStore), or a mapping {unit id: store} to\
             simulate several devices (a request for another unit id gets a "gateway path unavailable" exception)
         :type store: DataStore or dict or None
@@ -147,6 +153,9 @@ class ModbusServer:
         port = _validators.validate_port(port)
         no_block = _validators.validate_bool(no_block, 'no_block')
         ipv6 = _validators.validate_bool(ipv6, 'ipv6')
+        dual_stack = _validators.validate_bool(dual_stack, 'dual_stack')
+        if dual_stack and not ipv6:
+            raise ValueError('dual_stack needs ipv6=True (an IPv4 socket only takes IPv4 clients)')
 
         # validate complex objects (data storage and function handlers)
         stores = _validators.validate_store(store)
@@ -169,6 +178,7 @@ class ModbusServer:
         self.port = port
         self.no_block = no_block
         self.ipv6 = ipv6
+        self.dual_stack = dual_stack
 
         # access control and limits: properties, checked by their setters and applied at once to a running server
         # (validated in this order: a constructor with a bad value raises before anything else is changed)
@@ -396,10 +406,10 @@ class ModbusServer:
         return tcp_server.shutdown_sessions()
 
     def __repr__(self) -> str:
-        r_str = ('ModbusServer(host=\'%s\', port=%d, no_block=%s, ipv6=%s, store=%r, functions=%s, fallback=%r, '
-                 'device_id=%s, request_timeout=%s, idle_timeout=%s, max_connections=%s, max_connections_per_host=%s, '
-                 'evict_idle=%s, ipv6_host_prefix=%d, read_only=%s, allowed_hosts=%s)')
-        r_str %= (self.host, self.port, self.no_block, self.ipv6, self._stores.get(None, self.stores),
+        r_str = ('ModbusServer(host=\'%s\', port=%d, no_block=%s, ipv6=%s, dual_stack=%s, store=%r, '
+                 'functions=%s, fallback=%r, device_id=%s, request_timeout=%s, idle_timeout=%s, max_connections=%s, '
+                 'max_connections_per_host=%s, evict_idle=%s, ipv6_host_prefix=%d, read_only=%s, allowed_hosts=%s)')
+        r_str %= (self.host, self.port, self.no_block, self.ipv6, self.dual_stack, self._stores.get(None, self.stores),
                   sorted(self.functions), self.fallback, self.device_id, self.request_timeout, self.idle_timeout,
                   self.max_connections, self.max_connections_per_host, self.evict_idle, self.ipv6_host_prefix,
                   self.read_only, None if self.allowed_hosts is None else list(self.allowed_hosts))
@@ -529,7 +539,8 @@ class ModbusServer:
             try:
                 # IPv4 or IPv6: handled by the server class, the socket is created in its constructor
                 tcp_server = self.CustomThreadingTCPServer((self.host, self.port), self.ModbusRequestHandler,
-                                                           bind_and_activate=False, ipv6=self.ipv6)
+                                                           bind_and_activate=False, ipv6=self.ipv6,
+                                                           dual_stack=self.ipv6 and self.dual_stack)
                 # pass some things shared with server threads (access via self.server in ModbusRequestHandler.handle())
                 tcp_server.engine = self._engine
                 # (under the start/stop lock: a setter can't change one of them between this copy and the publication

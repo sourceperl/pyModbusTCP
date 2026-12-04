@@ -46,7 +46,7 @@ supported.
 
 | Option | Default | Effect |
 |---|---|---|
-| `host` | `'localhost'` | Interface the server listens on. An empty host (the wildcard address of `bind()`: every interface) is refused: write `'0.0.0.0'` (or `'::'`) to listen on every interface on purpose. So is an IPv4 address in a legacy form that `bind()` reads as another address: `'0'`, `'00'` or `'0x0'` is 0.0.0.0 (every interface), `'192.168.010.1'` is 192.168.8.1 (octal), `'127.1'` is 127.0.0.1. So is the wildcard address in another form than `'0.0.0.0'` or `'::'`, like `'::ffff:0.0.0.0'` (every IPv4 interface on a dual-stack IPv6 socket) or `'::0'`. A hostname is resolved once by `start()`, and refused if it resolves to the wildcard address, `::ffff:0.0.0.0` included (a hosts file or a DNS answer can't open the server on every interface). |
+| `host` | `'localhost'` | Interface the server listens on. An empty host (the wildcard address of `bind()`: every interface) is refused: write `'0.0.0.0'` (or `'::'`) to listen on every interface on purpose (`'::'`: every IPv6 interface only, see "Listening socket" for `dual_stack`). So is an IPv4 address in a legacy form that `bind()` reads as another address: `'0'`, `'00'` or `'0x0'` is 0.0.0.0 (every interface), `'192.168.010.1'` is 192.168.8.1 (octal), `'127.1'` is 127.0.0.1. So is the wildcard address in another form than `'0.0.0.0'` or `'::'`, like `'::ffff:0.0.0.0'` (every IPv4 interface on a dual-stack IPv6 socket) or `'::0'`. A hostname is resolved once by `start()`, and refused if it resolves to the wildcard address, `::ffff:0.0.0.0` included (a hosts file or a DNS answer can't open the server on every interface). |
 | `allowed_hosts` | `None` (every client) | Whitelist of IP addresses or networks (CIDR notation, IPv4 and IPv6). Other clients are disconnected at once, before any function handler (or fallback) is called. Refusals are logged (one message per 10 s at most). An empty list allows no client at all (a warning is logged at startup). An IPv4-mapped entry (`::ffff:192.168.1.10`) is converted to IPv4, the form of such a client for the server; a link-local entry (`fe80::/10`), or an entry with an interface (`%eth0`), is refused (see "Link-local IPv6 addresses"). |
 | `read_only` | `False` | The standard write functions (0x05, 0x06, 0x0F, 0x10, 0x15, 0x16 and 0x17) get an "illegal function" exception, whatever their handler. A fallback handler (like a gateway) only gets the read functions (0x01 to 0x04, 0x2B/0x0E): any other function may write. A function added or replaced by the application is not checked: if it writes data, it must test `server.read_only` (see the known limitations). For finer rules (some spaces, some clients), stack the `ReadOnly`, `AccessControl` or `Guard` wrappers on the data store. |
 
@@ -219,6 +219,13 @@ Modbus devices and servers fixed addresses (unique local `fd00::/8`, or global o
 `allowed_hosts` filter.
 
 ### Listening socket
+
+An IPv6 server (`ipv6=True`) only accepts IPv6 clients, on every system: the option `IPV6_V6ONLY` of its socket is
+always set, never left to the system default (on Linux, a socket on `'::'` would also take the IPv4 clients, unless
+`net.ipv6.bindv6only=1`; on Windows and the BSDs, it would not). A firewall that only filters IPv6 (`ip6tables`) then
+covers every client of the server. `dual_stack=True` (`--dual-stack` with `-6` for `mbtcp-server` and
+`mbtcp-tcp2rtu`) accepts the IPv4 clients too, as IPv4-mapped addresses (`::ffff:a.b.c.d`): with `'::'`, the server
+listens on every IPv4 and IPv6 interface, filter both on the firewall. `allowed_hosts` sees such a client as IPv4.
 
 On Windows, the listening port is reserved with `SO_EXCLUSIVEADDRUSE`: no other socket (of the same process, of
 another process or of another user account) can bind it while the server runs and take its connections (port

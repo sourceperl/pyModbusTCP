@@ -181,10 +181,17 @@ def add_rs485_args(parser: argparse.ArgumentParser) -> None:
                             'default: driver value)')
 
 
+DUAL_STACK_HELP = ('with -6, also accept the IPv4 clients (like -6 -H :: for every IPv4 and IPv6 interface); '
+                   'default: an IPv6 server only accepts IPv6 clients, on every system')
+
+
 def check_listen_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
-    """Refuse an IPv6 listen address without -6: the IPv4 socket can't bind it (a cryptic "address family" error)."""
+    """Refuse an IPv6 listen address without -6: the IPv4 socket can't bind it (a cryptic "address family" error),
+    and --dual-stack without -6 (an IPv4 socket only takes IPv4 clients)."""
     if ':' in args.host and not args.ipv6:
         parser.error(f'-H {args.host} is an IPv6 address: add -6')
+    if getattr(args, 'dual_stack', False) and not args.ipv6:
+        parser.error('--dual-stack needs -6 (an IPv6 socket that also accepts the IPv4 clients)')
 
 
 def check_rs485_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:

@@ -11,7 +11,8 @@ SECURITY
 --------
 Modbus/TCP has no authentication: any client that can reach the server can read and write its data.
 - The server listens on localhost by default. Use -H with the address of the network interface that needs it
-  (or 0.0.0.0 for every IPv4 interface, only if every network of the host is trusted).
+  (or 0.0.0.0 for every IPv4 interface, only if every network of the host is trusted). With -6, -H :: is every
+  IPv6 interface only, on every system: add --dual-stack to also accept the IPv4 clients.
 - -A/--allow (repeatable) restricts the clients to some IP addresses or networks.
 - --read-only refuses every write request (functions 0x05, 0x06, 0x0F, 0x10, 0x15, 0x16 and 0x17).
 - --max-connections-per-host (default 16) keeps a single client host from taking every connection of
@@ -35,6 +36,7 @@ import sys
 
 from ..server import ChangeEvent, MemoryStore, ModbusServer, Space
 from ._common import (
+    DUAL_STACK_HELP,
     PORT_502_HELP,
     add_ipv6_host_prefix_arg,
     add_version_arg,
@@ -89,6 +91,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument('-p', '--port', type=tcp_port, default=DEFAULT_PORT,
                         help=f'TCP port (default: {DEFAULT_PORT})')
     parser.add_argument('-6', '--ipv6', action='store_true', help='use IPv6 (like -6 -H ::1)')
+    parser.add_argument('--dual-stack', action='store_true', help=DUAL_STACK_HELP)
     parser.add_argument('-A', '--allow', action='append', type=ip_or_network, metavar='IP_OR_NETWORK',
                         help='allowed client IP address or network (like 10.0.0.0/24), repeatable '
                              '(default: every client)')
@@ -146,7 +149,7 @@ def main(argv: list[str] | None = None) -> int:
         # threaded: the log never delays the response of a client
         store.subscribe(log_changes, threaded=True)
     try:
-        server = ModbusServer(host=args.host, port=args.port, ipv6=args.ipv6, store=store,
+        server = ModbusServer(host=args.host, port=args.port, ipv6=args.ipv6, dual_stack=args.dual_stack, store=store,
                               allowed_hosts=args.allow, read_only=args.read_only,
                               max_connections=args.max_connections,
                               max_connections_per_host=args.max_connections_per_host,
