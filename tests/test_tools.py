@@ -684,10 +684,22 @@ class TrickleSerial(SilentSerial):
     def __init__(self, gap: float) -> None:
         super().__init__()
         self.gap = gap
+        # time of the next byte of the sender (time.perf_counter()), None before the first read
+        self._next_byte: float | None = None
 
     def read(self, size: int = 1) -> bytes:
-        if self.timeout >= self.gap:
-            time.sleep(self.gap)
+        # the sender has its own clock: a byte every gap seconds from the first read. A sleep that overshoots (a busy
+        # CI runner, the timer coalescing of macOS) delays the reader, never the next bytes: they are already waiting,
+        # like on a real port. A sleep of gap at each read would add every overshoot to the frame, and 256 of them
+        # could exceed max_exchange_time() on a slow runner (0x0A, "worker not responding", instead of 0x0B).
+        now = time.perf_counter()
+        if self._next_byte is None:
+            self._next_byte = now + self.gap
+        wait = self._next_byte - now
+        if wait <= self.timeout:
+            if wait > 0:
+                time.sleep(wait)
+            self._next_byte += self.gap
             return b'\x55'
         time.sleep(self.timeout)
         return b''
