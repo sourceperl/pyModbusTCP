@@ -766,10 +766,11 @@ def test_tcp2rtu_broadcast() -> None:
         assert False in results and set(refused_excepts) == {0x06}
         first_refused = results.index(False)
         assert results[:4] == [True] * 4 and first_refused <= 6
-        # once the buffer is full, a broadcast is accepted again only when the bus has taken one (one per
-        # broadcast_delay): on a slow host, the burst may last long enough for that (but never more often)
+        # at most 6 at once (the buffer, and the 2 broadcasts the worker takes from it on an idle bus), then one more
+        # per broadcast_delay, when the bus takes one. The worker may take its 2 after the first refusal (a thread that
+        # runs late on a busy CI runner: accepted, refused, then accepted again at once), never more
         accepted = [i for i, ok in enumerate(results) if ok]
-        assert len(accepted) - first_refused <= burst_time / 0.3
+        assert len(accepted) <= 6 + burst_time / 0.3, (results, burst_time)
         # the accepted ones are all written, in order
         wait_writes(port, 4 + len(accepted))
         assert [frame[3] for _, frame in port.writes[4:]] == accepted

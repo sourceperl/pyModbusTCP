@@ -621,8 +621,13 @@ class TestServerWithStores(ServerTestCase):
         thread.start()
         client = self.client()
         try:
-            for _ in range(2000):
-                self.assertEqual(client.write_read_multiple_registers(0, [2] * 10, 0, 10), [2] * 10)
+            for i in range(2000):
+                start = time.monotonic()
+                values = client.write_read_multiple_registers(0, [2] * 10, 0, 10)
+                # a failed request (None) is not a broken atomicity: say why it failed (a timeout of a slow runner?)
+                self.assertIsNotNone(values, f'request {i} failed: {client.last_error_as_txt} '
+                                             f'(exception {client.last_except}) after {time.monotonic() - start:.2f} s')
+                self.assertEqual(values, [2] * 10)
         finally:
             sys.setswitchinterval(previous_interval)
             stop.set()
