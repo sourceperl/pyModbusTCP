@@ -860,6 +860,20 @@ class TcpToRtuWorker(_rtu.SerialLink):
             raise
         return response
 
+    def max_wait(self) -> float:
+        """Max time a request waits for the end of its exchange, its time in the queue included: beyond, the serial
+        worker is considered as not responding (exception 0x0A).
+
+        Worst case: the QUEUE_SIZE requests before it and itself, each with the silent interval before its frame, the
+        whole timeout and a last frame read to its end (MAX_RTU_FRAME chars, then the end of frame silence); plus the
+        silence of the bus after each broadcast before it: the broadcast_buffer ones in the queue and the one just
+        written.
+        """
+        # time of a char on the line (at most: above 19200 bauds the interframe delay is a fixed 1.75 ms)
+        char_time = self.interframe_delay / 3.5
+        exchange = self.interframe_delay + self.timeout + MAX_RTU_FRAME * char_time + self.end_of_frame
+        return (QUEUE_SIZE + 1) * exchange + (self.broadcast_buffer + 1) * self.broadcast_delay + 1.0
+
     def _queue(self, req: Request, host: str) -> RtuQuery:
         """Put the request in the queue of the serial line.
 
@@ -884,9 +898,8 @@ class TcpToRtuWorker(_rtu.SerialLink):
         :raises ModbusException: gateway overloaded or serial worker not responding (0x0A)
         """
         rtu_query = self._queue(req, host)
-        # wait result (bounded: worst case every queued request times out)
-        wait_max = (QUEUE_SIZE + 1) * (self.timeout + self.end_of_frame) + 1.0
-        if not rtu_query.completed.wait(timeout=wait_max):
+        # wait result (bounded: see max_wait())
+        if not rtu_query.completed.wait(timeout=self.max_wait()):
             # the worker must not use the serial line for a request that nobody waits for
             rtu_query.cancelled = True
             logger.error('Serial worker not responding (unit %d)', rtu_query.request.slave_address)

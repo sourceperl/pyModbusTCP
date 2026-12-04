@@ -547,6 +547,32 @@ def broadcast_gateway(port: Any, **kwargs: Any) -> Generator[int, None, None]:
         thread.join(5.0)
 
 
+def test_tcp2rtu_request_after_broadcast() -> None:
+    """A request just after a broadcast waits for the silence of the bus (broadcast_delay, here longer than the
+    timeout of every queued request): it gets exception 0x0B for a silent slave, never 0x0A (worker not responding)."""
+    pytest.importorskip('serial')
+    from pyModbusTCP.tools import tcp_to_rtu_gw
+    worker = tcp_to_rtu_gw.TcpToRtuWorker(SilentSerial(), timeout=0.05, allow_broadcast=True,  # type: ignore[arg-type]
+                                          broadcast_delay=3.0)
+    assert worker.max_wait() > (worker.broadcast_buffer + 1) * worker.broadcast_delay
+    thread = threading.Thread(target=worker.loop, daemon=True)
+    thread.start()
+    srv = ModbusServer(host='127.0.0.1', port=0, no_block=True, functions={}, fallback=worker.relay_request)
+    _, tcp_port = srv.start()
+    try:
+        c = ModbusClient(host='127.0.0.1', port=tcp_port, unit_id=1, timeout=30.0)
+        assert c.write_single_register(0, 0, broadcast=True)
+        start = time.monotonic()
+        assert c.read_holding_registers(0) is None
+        assert c.last_except == 0x0B
+        assert time.monotonic() - start >= 2.5
+        c.close()
+    finally:
+        worker.stop()
+        srv.stop()
+        thread.join(5.0)
+
+
 def test_tcp2rtu_broadcast() -> None:
     """A broadcast write gets its normal response at once, the bus stays silent for broadcast_delay after it."""
     pytest.importorskip('serial')
