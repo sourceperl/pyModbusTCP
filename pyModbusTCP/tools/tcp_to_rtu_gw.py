@@ -868,12 +868,13 @@ class TcpToRtuWorker(_rtu.SerialLink):
         request, the worker is stuck (see _run_query()).
 
         The silent interval before the frame (the interframe delay, or the silence after a previous broadcast), the
-        whole timeout and a last frame read to its end (MAX_RTU_FRAME chars, then the end of frame silence), and a
-        margin of 1 s.
+        request written on the line (flush() waits for its last char, the timeout starts after it), the whole timeout
+        and a last frame read to its end (MAX_RTU_FRAME chars each, then the end of frame silence), and a margin of
+        1 s. At 1200 bauds, two frames of MAX_RTU_FRAME chars take ~4.7 s.
         """
         # time of a char on the line (at most: above 19200 bauds the interframe delay is a fixed 1.75 ms)
         char_time = self.interframe_delay / 3.5
-        return (self.interframe_delay + self.broadcast_delay + self.timeout + MAX_RTU_FRAME * char_time
+        return (self.interframe_delay + self.broadcast_delay + self.timeout + 2 * MAX_RTU_FRAME * char_time
                 + self.end_of_frame + 1.0)
 
     def _queue(self, req: Request, host: str) -> RtuQuery:
@@ -905,7 +906,9 @@ class TcpToRtuWorker(_rtu.SerialLink):
         # takes a request at least every max_exchange_time() while the queue is not empty
         max_time = self.max_exchange_time()
         while not rtu_query.completed.wait(timeout=max_time):
-            if time.monotonic() - max(self._last_take, rtu_query.queued_at) > max_time:
+            stalled = time.monotonic() - max(self._last_take, rtu_query.queued_at) > max_time
+            # completed at the end of the wait: the answer is there, don't give it up
+            if stalled and not rtu_query.completed.is_set():
                 # the worker must not use the serial line for a request that nobody waits for
                 rtu_query.cancelled = True
                 logger.error('Serial worker not responding (unit %d)', rtu_query.request.slave_address)

@@ -609,6 +609,74 @@ def test_tcp2rtu_worker_not_responding() -> None:
     assert done.is_set()
 
 
+class LowBaudrateSerial(SilentSerial):
+    """A serial port at 1200 bauds (8E1): writing a frame takes its time on the line, and a frame of MAX_RTU_FRAME
+    chars (noise, or a late reply of another slave: not the response) starts just before the end of the timeout."""
+    baudrate, parity = 1200, 'E'
+    char_time = 11 / 1200
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._written = 0
+        self._left = 0
+
+    def write(self, data: bytes) -> int:
+        self._written = len(data)
+        return len(data)
+
+    def flush(self) -> None:
+        # like tcdrain(): until the last char is on the line
+        time.sleep(self._written * self.char_time)
+
+    def read(self, size: int = 1) -> bytes:
+        if self._left > 0:
+            self._left -= 1
+            time.sleep(self.char_time)
+            return b'\x55'
+        if self.timeout > 0.02:
+            # wait of the first byte of a frame: it comes at the end of the timeout
+            time.sleep(self.timeout - 0.01)
+            self._left = 255
+            return b'\x55'
+        time.sleep(self.timeout)
+        return b''
+
+
+def test_tcp2rtu_long_exchange_low_baudrate() -> None:
+    """At 1200 bauds, a request of 255 bytes, then a frame of 256 bytes read to its end from the end of the timeout,
+    hold the line ~4.7 s: within max_exchange_time(), a request waiting meanwhile (another host) is not given up
+    (0x0A), nor this one (the test takes ~8 s)."""
+    pytest.importorskip('serial')
+    from pyModbusTCP.server import ModbusException, Request, RequestContext
+    from pyModbusTCP.server.session import ClientInfo
+    from pyModbusTCP.tools import tcp_to_rtu_gw
+    worker = tcp_to_rtu_gw.TcpToRtuWorker(LowBaudrateSerial(), timeout=0.05)  # type: ignore[arg-type]
+    thread = threading.Thread(target=worker.loop, daemon=True)
+    thread.start()
+    excepts: dict[str, int] = {}
+
+    def relay(name: str, address: str, pdu: bytes) -> None:
+        ctx = RequestContext(client=ClientInfo(address, 50000), unit_id=1, function_code=pdu[0])
+        try:
+            worker.relay_request(Request(pdu=pdu, ctx=ctx, store=MemoryStore(0)))
+        except ModbusException as e:
+            excepts[name] = e.code
+
+    try:
+        # 0x17 writing 121 registers: a frame of 255 bytes
+        long_pdu = struct.pack('>BHHHHB121H', 0x17, 0, 1, 0, 121, 242, *range(121))
+        long_thread = threading.Thread(target=relay, args=('long', '10.0.0.1', long_pdu))
+        long_thread.start()
+        time.sleep(0.05)
+        relay('next', '10.0.0.2', b'\x03\x00\x00\x00\x01')
+        long_thread.join(10.0)
+        # no valid answer (0x0B) for both, never given up (0x0A)
+        assert excepts == {'long': 0x0B, 'next': 0x0B}
+    finally:
+        worker.stop()
+        thread.join(5.0)
+
+
 def test_tcp2rtu_broadcast() -> None:
     """A broadcast write gets its normal response at once, the bus stays silent for broadcast_delay after it."""
     pytest.importorskip('serial')
