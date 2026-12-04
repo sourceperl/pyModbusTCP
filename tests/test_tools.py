@@ -677,6 +677,45 @@ def test_tcp2rtu_long_exchange_low_baudrate() -> None:
         thread.join(5.0)
 
 
+class TrickleSerial(SilentSerial):
+    """A serial port where a device sends a byte just before each end of frame silence (a slow sender, noise): one
+    frame of MAX_RTU_FRAME bytes, never the response."""
+
+    def __init__(self, gap: float) -> None:
+        super().__init__()
+        self.gap = gap
+
+    def read(self, size: int = 1) -> bytes:
+        if self.timeout >= self.gap:
+            time.sleep(self.gap)
+            return b'\x55'
+        time.sleep(self.timeout)
+        return b''
+
+
+def test_tcp2rtu_slow_frame() -> None:
+    """A frame read byte by byte, each byte just before the end of frame silence (default 20 ms): 256 bytes hold the
+    line ~4.6 s at any baud rate, within max_exchange_time(): exception 0x0B, never 0x0A (the test takes ~5 s)."""
+    pytest.importorskip('serial')
+    from pyModbusTCP.server import ModbusException, Request, RequestContext
+    from pyModbusTCP.server.session import ClientInfo
+    from pyModbusTCP.tools import tcp_to_rtu_gw
+    worker = tcp_to_rtu_gw.TcpToRtuWorker(TrickleSerial(gap=0.018), timeout=0.05)  # type: ignore[arg-type]
+    assert worker.end_of_frame == 0.02
+    thread = threading.Thread(target=worker.loop, daemon=True)
+    thread.start()
+    ctx = RequestContext(client=ClientInfo('127.0.0.1', 50000), unit_id=1, function_code=3)
+    try:
+        start = time.monotonic()
+        with pytest.raises(ModbusException) as exc_info:
+            worker.relay_request(Request(pdu=b'\x03\x00\x00\x00\x01', ctx=ctx, store=MemoryStore(0)))
+        assert exc_info.value.code == 0x0B
+        assert time.monotonic() - start > 4.0
+    finally:
+        worker.stop()
+        thread.join(5.0)
+
+
 def test_tcp2rtu_broadcast() -> None:
     """A broadcast write gets its normal response at once, the bus stays silent for broadcast_delay after it."""
     pytest.importorskip('serial')

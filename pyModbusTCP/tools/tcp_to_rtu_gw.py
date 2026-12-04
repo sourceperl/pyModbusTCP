@@ -868,14 +868,17 @@ class TcpToRtuWorker(_rtu.SerialLink):
         request, the worker is stuck (see _run_query()).
 
         The silent interval before the frame (the interframe delay, or the silence after a previous broadcast), the
-        request written on the line (flush() waits for its last char, the timeout starts after it), the whole timeout
-        and a last frame read to its end (MAX_RTU_FRAME chars each, then the end of frame silence), and a margin of
-        1 s. At 1200 bauds, two frames of MAX_RTU_FRAME chars take ~4.7 s.
+        request written on the line (flush() waits for its last char, the timeout starts after it: MAX_RTU_FRAME
+        chars), the whole timeout, a last frame read to its end, and a margin of 1 s. The last frame is read byte by
+        byte until a silence of end_of_frame: up to MAX_RTU_FRAME bytes, each one up to end_of_frame after the
+        previous (a slow sender, noise), then the end of frame silence. At 1200 bauds, two frames of MAX_RTU_FRAME
+        chars take ~4.7 s; at any baud rate, a frame with a byte every 20 ms (the min end of frame) ~5.1 s.
         """
         # time of a char on the line (at most: above 19200 bauds the interframe delay is a fixed 1.75 ms)
         char_time = self.interframe_delay / 3.5
-        return (self.interframe_delay + self.broadcast_delay + self.timeout + 2 * MAX_RTU_FRAME * char_time
-                + self.end_of_frame + 1.0)
+        write_time = MAX_RTU_FRAME * char_time
+        read_time = MAX_RTU_FRAME * max(char_time, self.end_of_frame) + self.end_of_frame
+        return self.interframe_delay + self.broadcast_delay + write_time + self.timeout + read_time + 1.0
 
     def _queue(self, req: Request, host: str) -> RtuQuery:
         """Put the request in the queue of the serial line.
