@@ -594,6 +594,8 @@ class TcpToRtuWorker(_rtu.SerialLink):
         # worker stop flag
         self._stop = Event()
         self._last_bus_activity = 0.0
+        # time the worker took its last request from the queue (see _run_query(): a worker that takes none is stuck)
+        self._last_take = time.monotonic()
 
     def stop(self) -> None:
         """Ask the worker loop to exit."""
@@ -677,6 +679,7 @@ class TcpToRtuWorker(_rtu.SerialLink):
                 rtu_query = self.rtu_queries_q.get(timeout=0.5)
             except queue.Empty:
                 continue
+            self._last_take = time.monotonic()
             if rtu_query.cancelled:
                 # nobody waits for its answer anymore: don't hold the serial line for it
                 rtu_query.completed.set()
@@ -860,19 +863,18 @@ class TcpToRtuWorker(_rtu.SerialLink):
             raise
         return response
 
-    def max_wait(self) -> float:
-        """Max time a request waits for the end of its exchange, its time in the queue included: beyond, the serial
-        worker is considered as not responding (exception 0x0A).
+    def max_exchange_time(self) -> float:
+        """Max time the worker holds the serial line for one request of the queue: beyond, without taking the next
+        request, the worker is stuck (see _run_query()).
 
-        Worst case: the QUEUE_SIZE requests before it and itself, each with the silent interval before its frame, the
-        whole timeout and a last frame read to its end (MAX_RTU_FRAME chars, then the end of frame silence); plus the
-        silence of the bus after each broadcast before it: the broadcast_buffer ones in the queue and the one just
-        written.
+        The silent interval before the frame (the interframe delay, or the silence after a previous broadcast), the
+        whole timeout and a last frame read to its end (MAX_RTU_FRAME chars, then the end of frame silence), and a
+        margin of 1 s.
         """
         # time of a char on the line (at most: above 19200 bauds the interframe delay is a fixed 1.75 ms)
         char_time = self.interframe_delay / 3.5
-        exchange = self.interframe_delay + self.timeout + MAX_RTU_FRAME * char_time + self.end_of_frame
-        return (QUEUE_SIZE + 1) * exchange + (self.broadcast_buffer + 1) * self.broadcast_delay + 1.0
+        return (self.interframe_delay + self.broadcast_delay + self.timeout + MAX_RTU_FRAME * char_time
+                + self.end_of_frame + 1.0)
 
     def _queue(self, req: Request, host: str) -> RtuQuery:
         """Put the request in the queue of the serial line.
@@ -898,12 +900,16 @@ class TcpToRtuWorker(_rtu.SerialLink):
         :raises ModbusException: gateway overloaded or serial worker not responding (0x0A)
         """
         rtu_query = self._queue(req, host)
-        # wait result (bounded: see max_wait())
-        if not rtu_query.completed.wait(timeout=self.max_wait()):
-            # the worker must not use the serial line for a request that nobody waits for
-            rtu_query.cancelled = True
-            logger.error('Serial worker not responding (unit %d)', rtu_query.request.slave_address)
-            raise GatewayPathUnavailable()
+        # wait result, as long as the worker goes on with the queue: the time in the queue has no useful bound (the
+        # hosts are served in turn, the requests of other hosts and their broadcasts can pass this one), but the worker
+        # takes a request at least every max_exchange_time() while the queue is not empty
+        max_time = self.max_exchange_time()
+        while not rtu_query.completed.wait(timeout=max_time):
+            if time.monotonic() - max(self._last_take, rtu_query.queued_at) > max_time:
+                # the worker must not use the serial line for a request that nobody waits for
+                rtu_query.cancelled = True
+                logger.error('Serial worker not responding (unit %d)', rtu_query.request.slave_address)
+                raise GatewayPathUnavailable()
         return rtu_query
 
 

@@ -554,7 +554,6 @@ def test_tcp2rtu_request_after_broadcast() -> None:
     from pyModbusTCP.tools import tcp_to_rtu_gw
     worker = tcp_to_rtu_gw.TcpToRtuWorker(SilentSerial(), timeout=0.05, allow_broadcast=True,  # type: ignore[arg-type]
                                           broadcast_delay=3.0)
-    assert worker.max_wait() > (worker.broadcast_buffer + 1) * worker.broadcast_delay
     thread = threading.Thread(target=worker.loop, daemon=True)
     thread.start()
     srv = ModbusServer(host='127.0.0.1', port=0, no_block=True, functions={}, fallback=worker.relay_request)
@@ -571,6 +570,43 @@ def test_tcp2rtu_request_after_broadcast() -> None:
         worker.stop()
         srv.stop()
         thread.join(5.0)
+
+
+def test_tcp2rtu_worker_not_responding() -> None:
+    """A request waits as long as the worker takes the requests of the queue, however long its turn is: exception 0x0A
+    only when the worker takes none for longer than max_exchange_time() (~1.2 s here, the test takes ~5 s)."""
+    pytest.importorskip('serial')
+    from pyModbusTCP.server import ModbusException, Request, RequestContext
+    from pyModbusTCP.server.session import ClientInfo
+    from pyModbusTCP.tools import tcp_to_rtu_gw
+    worker = tcp_to_rtu_gw.TcpToRtuWorker(SilentSerial(), timeout=0.05)  # type: ignore[arg-type]
+    ctx = RequestContext(client=ClientInfo('127.0.0.1', 50000), unit_id=1, function_code=3)
+    request = Request(pdu=b'\x03\x00\x00\x00\x01', ctx=ctx, store=MemoryStore(0))
+    max_time = worker.max_exchange_time()
+    # a stuck worker (its loop never runs): 0x0A after max_exchange_time()
+    start = time.monotonic()
+    with pytest.raises(ModbusException) as exc_info:
+        worker.relay_request(request)
+    assert exc_info.value.code == 0x0A
+    assert max_time <= time.monotonic() - start < 2 * max_time + 1.0
+    # a worker that goes on with a long queue (it takes a request in turn, the request waits for 3 max times)
+    worker = tcp_to_rtu_gw.TcpToRtuWorker(SilentSerial(), timeout=0.05)  # type: ignore[arg-type]
+    done = threading.Event()
+
+    def busy_worker() -> None:
+        end = time.monotonic() + 3 * max_time
+        while time.monotonic() < end:
+            worker._last_take = time.monotonic()
+            time.sleep(max_time / 4)
+        worker.rtu_queries_q.get_nowait().completed.set()
+        done.set()
+
+    threading.Thread(target=busy_worker, daemon=True).start()
+    with pytest.raises(ModbusException) as exc_info:
+        worker.relay_request(request)
+    # the exchange ended (no answer of the slave: 0x0B), the request was never given up (0x0A)
+    assert exc_info.value.code == 0x0B
+    assert done.is_set()
 
 
 def test_tcp2rtu_broadcast() -> None:
