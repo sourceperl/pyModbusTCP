@@ -900,6 +900,41 @@ class TestServerWithStores(ServerTestCase):
                 ModbusServer(store=bad)  # type: ignore[arg-type]
 
 
+class TestHandlerTransactions(ServerTestCase):
+    """The wrappers check a transaction by its request context (S-6): a handler with req.transaction() is checked,
+    req.store.transaction() and req.store.app are the access of the application, never checked (as documented)."""
+
+    def test_wrappers_see_req_transaction_only(self) -> None:
+        store = ReadOnly(MemoryStore(100))
+        server = self.start(store=store)
+
+        @server.function(0x42)
+        def checked(req: Request) -> bytes:
+            (address, value) = req.unpack('>HH', 1, 5)
+            with req.transaction() as tx:
+                tx.write(Space.HOLDING_REGISTERS, address, [value])
+            return req.reply('>HH', address, value)
+
+        @server.function(0x43)
+        def unchecked(req: Request) -> bytes:
+            (address, value) = req.unpack('>HH', 1, 5)
+            with req.store.transaction() as tx:     # the access of the application: never checked
+                tx.write(Space.HOLDING_REGISTERS, address, [value])
+            return req.reply('>HH', address, value)
+
+        @server.function(0x44)
+        def unchecked_app(req: Request) -> bytes:
+            (address, value) = req.unpack('>HH', 1, 5)
+            req.store.app.holding_registers.write(address, [value])
+            return req.reply('>HH', address, value)
+
+        self.assertEqual(self.exchange('42000a0001'), 'c201')
+        self.assertEqual(store.app.holding_registers.read(10), [0])
+        self.assertEqual(self.exchange('43000b0002'), '43000b0002')
+        self.assertEqual(self.exchange('44000c0003'), '44000c0003')
+        self.assertEqual(store.app.holding_registers.read(10, 3), [0, 2, 3])
+
+
 class TestAddressRanges(ServerTestCase):
     """A space with its own range of addresses: MemoryStore(0, holding_registers=range(40_000, 41_000))."""
 

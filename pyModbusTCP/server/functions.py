@@ -64,7 +64,9 @@ class Request:
     pdu: bytes
     # where the request comes from (client, unit id, function code)
     ctx: RequestContext
-    # the data store of the unit id of the request
+    # the data store of the unit id of the request. Its transactions without a context (store.transaction(),
+    # store.app) are the access of the application, never checked by the wrappers (ReadOnly, AccessControl, Guard):
+    # a handler opens its transactions with transaction(), the context of the request
     store: DataStore
     # the device identification of the server (function 0x2B/0x0E), if any
     device_id: DeviceIdentification | None = None
@@ -103,7 +105,12 @@ class Request:
             raise DataFormatError(f'unable to build the response PDU (fmt: {fmt}, values: {args}): {e}') from None
 
     def transaction(self) -> AbstractContextManager[Transaction]:
-        """A transaction of the store, with the context of this request."""
+        """A transaction of the store, with the context of this request: the one of a handler.
+
+        The wrappers of the store (ReadOnly, AccessControl, Guard) check each access of the client, and
+        MemoryStore.lock_timeout applies. req.store.transaction() and req.store.app, without the context, are the
+        access of the application: never checked, whatever the client.
+        """
         return self.store.transaction(self.ctx)
 
 

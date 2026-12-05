@@ -310,6 +310,20 @@ application.
   Or wrap the store in a `ReadOnly` wrapper: it refuses every write of a client, whatever the function, as long as
   the handler writes through `req.transaction()`. A fallback handler is safe: in read-only mode, it only gets the
   read functions.
+- **A handler must open its transactions with `req.transaction()`**: the wrappers of the store (`ReadOnly`,
+  `AccessControl`, `Guard`) check a transaction by its request context. `req.store.transaction()` and `req.store.app`
+  have no context: they are the access of the application, never checked. A custom function (or a fallback) that
+  writes through them lets any client write what the wrappers refuse, and waits for the lock of the store without
+  `lock_timeout`:
+
+  ```python
+  @server.function(0x42)
+  def set_register(req: Request) -> bytes:
+      (address, value) = req.unpack('>HH', 1, 5)
+      with req.transaction() as tx:          # not req.store.transaction(): unchecked, for any client
+          tx.write(Space.HOLDING_REGISTERS, address, [value])
+      return req.reply('>HH', address, value)
+  ```
 - **`ModbusClient` is not thread-safe**: share an instance between threads only with an external lock.
 - **Client name resolution** is not limited by `timeout`, and the connection timeout applies to each address
   returned by the resolver in turn.

@@ -163,6 +163,9 @@ Revision history for pyModbusTCP
       lock_timeout (default None, no limit) bounds the wait of a client request for the lock, exception 0x06 (slave
       device busy) beyond, logged: a mapped function or a check that blocks no longer makes the whole server mute
       without a trace. Server guide: never wait for a device in a mapped function (poll it in a thread).
+    - docs: a custom function opens its transactions with req.transaction(): req.store.transaction() and
+      req.store.app are the access of the application, never checked by the wrappers (server guide, SECURITY.md,
+      docstring of Request).
     - constants: READ_DEVICE_ID_BASIC, READ_DEVICE_ID_REGULAR, READ_DEVICE_ID_EXTENDED, READ_DEVICE_ID_SPECIFIC (and
       READ_DEVICE_ID_CODES), the Read Device ID codes of read_device_identification(read_code=...) instead of the
       numbers 1 to 4.

@@ -305,6 +305,10 @@ dual-stack server is an ``IPv4Address`` there, like for ``allowed_hosts`` and ``
 The rules only apply to the clients: the application (``store.app``) always has a full access. A refused access
 raises an exception in the transaction: everything the request wrote is restored.
 
+A wrapper checks a transaction by its request context: ``store.transaction(ctx)``, what the standard functions and
+``req.transaction()`` do. A transaction without a context (``store.transaction()``, ``store.app``) is the access of
+the application, never checked: a custom function must use ``req.transaction()`` (see `Custom functions`_).
+
 :class:`~pyModbusTCP.server.AccessControl` and the ``allowed_hosts`` option of the server (see `Restrict the access`_)
 both filter on the client address, but at different levels:
 
@@ -355,6 +359,22 @@ exception:
         with req.transaction() as tx:                   # the store of the unit id, with the request context
             values = tx.read(Space.HOLDING_REGISTERS, address, 2)
         return req.reply('>I', sum(values))             # function code + a 32 bits unsigned int
+
+- Open the transaction of a handler with ``req.transaction()``, never with ``req.store.transaction()`` or
+  ``req.store.app``. ``req.transaction()`` carries the context of the request: the wrappers of the store
+  (``ReadOnly``, ``AccessControl``, ``Guard``) check each access of the client, and ``MemoryStore.lock_timeout`` and
+  the log of the slow transactions apply to it. Without a context, a transaction is the access of the application:
+  any client could write through it what the wrappers refuse, and it waits for the lock without limit. Use the access
+  of the application in a handler only for a value that the application writes on purpose (a counter of requests),
+  never for a value or an address that comes from the client:
+
+  .. code-block:: python
+
+      with req.transaction() as tx:              # checked: the wrappers see this client
+          tx.write(Space.HOLDING_REGISTERS, address, [value])
+
+      with req.store.transaction() as tx:        # NOT checked: the access of the application, for any client
+          tx.write(Space.HOLDING_REGISTERS, address, [value])
 
 - ``req.unpack()`` and ``req.reply()`` use the byte order prefix of their :mod:`struct` format (``'<HH'`` for the
   little endian data of a private function...). Without prefix, a format is big endian, the byte order of Modbus
