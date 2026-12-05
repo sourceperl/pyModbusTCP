@@ -11,6 +11,8 @@ from ..constants import (
     MB_FRAME_ERR,
     MEI_TYPE_READ_DEVICE_ID,
     READ_COILS,
+    READ_DEVICE_ID_BASIC,
+    READ_DEVICE_ID_CODES,
     READ_DISCRETE_INPUTS,
     READ_HOLDING_REGISTERS,
     READ_INPUT_REGISTERS,
@@ -232,12 +234,13 @@ class ClientFunctionsMixin:
         # make request
         return self._read_regs_req(READ_INPUT_REGISTERS, address, count)
 
-    def read_device_identification(self, read_code: int = 1,
+    def read_device_identification(self, read_code: int = READ_DEVICE_ID_BASIC,
                                    object_id: int = 0) -> DeviceIdentificationResponse | None:
         """Modbus function Read Device Identification (0x2B/0x0E).
 
-        :param read_code: read device id code, 1 to 3 for respectively: basic, regular and extended stream access,
-            4 for one specific identification object individual access (default is 1)
+        :param read_code: read device id code, a constant of pyModbusTCP.constants: READ_DEVICE_ID_BASIC (1, the
+            default), READ_DEVICE_ID_REGULAR (2) or READ_DEVICE_ID_EXTENDED (3) for a stream access to the objects of
+            a category, READ_DEVICE_ID_SPECIFIC (4) for one specific object (individual access)
         :type read_code: int
         :param object_id: object id of the first object to obtain (default is 0)
         :type object_id: int
@@ -247,8 +250,9 @@ class ClientFunctionsMixin:
         # check params
         read_code = _to_index(read_code, 'read_code')
         object_id = _to_index(object_id, 'object_id')
-        if not 1 <= read_code <= 4:
-            raise ValueError('read_code out of range (valid from 1 to 4)')
+        if read_code not in READ_DEVICE_ID_CODES:
+            raise ValueError('read_code out of range (valid from 1 to 4: READ_DEVICE_ID_BASIC, READ_DEVICE_ID_REGULAR, '
+                             'READ_DEVICE_ID_EXTENDED or READ_DEVICE_ID_SPECIFIC)')
         if not 0 <= object_id <= 0xff:
             raise ValueError('object_id out of range (valid from 0 to 255)')
         # make request

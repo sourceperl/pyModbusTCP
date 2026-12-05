@@ -21,6 +21,11 @@ from pyModbusTCP.constants import (
     MB_NO_ERR,
     MB_SEND_ERR,
     MB_TIMEOUT_ERR,
+    READ_DEVICE_ID_BASIC,
+    READ_DEVICE_ID_CODES,
+    READ_DEVICE_ID_EXTENDED,
+    READ_DEVICE_ID_REGULAR,
+    READ_DEVICE_ID_SPECIFIC,
     SUPPORTED_FUNCTION_CODES,
 )
 from pyModbusTCP.server import DeviceIdentification, MemoryStore, ModbusServer
@@ -404,7 +409,7 @@ class TestClientServer(unittest.TestCase):
             self.assertEqual(dev_id_resp.model_name, None)
             self.assertEqual(dev_id_resp.user_application_name, None)
         # read_device_identification: read one specific identification object (individual access)
-        dev_id_resp = self.client.read_device_identification(read_code=4, object_id=3)
+        dev_id_resp = self.client.read_device_identification(read_code=READ_DEVICE_ID_SPECIFIC, object_id=3)
         if not dev_id_resp:
             self.fail('ModbusClient.read_device_identification() method failed unexpectedly')
         else:
@@ -414,8 +419,27 @@ class TestClientServer(unittest.TestCase):
             self.assertEqual(len(dev_id_resp.objects_by_id), 1)
             self.assertEqual(dev_id_resp.vendor_url, vendor_url)
             self.assertEqual(dev_id_resp.objects_by_id.get(3), vendor_url)
+        # the stream access of each category, by its constant: the objects of the category only (0x03 to 0x06
+        # always exist, empty by default)
+        self.server.device_id[0x80] = b'private'
+        for read_code, ids in ((READ_DEVICE_ID_BASIC, {0, 1, 2}), (READ_DEVICE_ID_REGULAR, {3, 4, 5, 6}),
+                               (READ_DEVICE_ID_EXTENDED, {0x80})):
+            with self.subTest(read_code=read_code):
+                dev_id_resp = self.client.read_device_identification(read_code)
+                assert dev_id_resp is not None
+                self.assertEqual(set(dev_id_resp.objects_by_id), ids)
         # restore default configuration
         self.server.device_id = None
+
+    def test_read_device_id_codes(self) -> None:
+        """The constants are the codes of the spec, and the only ones accepted (ValueError naming the constants)."""
+        codes = (READ_DEVICE_ID_BASIC, READ_DEVICE_ID_REGULAR, READ_DEVICE_ID_EXTENDED, READ_DEVICE_ID_SPECIFIC)
+        self.assertEqual(codes, (1, 2, 3, 4))
+        self.assertEqual(READ_DEVICE_ID_CODES, codes)
+        for read_code in (0, 5, 0xff):
+            with self.subTest(read_code=read_code), self.assertRaises(ValueError) as cm:
+                self.client.read_device_identification(read_code)
+            self.assertIn('READ_DEVICE_ID_BASIC', str(cm.exception))
 
 
 class TestClientServerAccessControl(unittest.TestCase):

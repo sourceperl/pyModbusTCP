@@ -81,7 +81,7 @@ from typing import TextIO
 
 from ..client import ModbusClient
 from ..codec import ByteOrder, Codec, DataType
-from ..constants import MODBUS_PORT
+from ..constants import MODBUS_PORT, READ_DEVICE_ID_BASIC, READ_DEVICE_ID_CODES
 from ._common import add_version_arg, positive_float, tcp_port, unit_id
 
 logger = logging.getLogger('mbtcp-client')
@@ -242,7 +242,7 @@ def build_parser() -> argparse.ArgumentParser:
     # device identification
     txt = 'read device identification (function 0x2B/0x0E)'
     p = sub.add_parser('device-id', help=txt, description=txt, parents=[output])
-    p.add_argument('-c', '--code', type=int_value, choices=(1, 2, 3, 4), default=1,
+    p.add_argument('-c', '--code', type=int_value, choices=READ_DEVICE_ID_CODES, default=READ_DEVICE_ID_BASIC,
                    help='1 basic, 2 regular, 3 extended (stream access), 4 one object (default: 1)')
     p.add_argument('-o', '--object-id', type=int_value, default=0, help='first (or only) object id (default: 0)')
     return parser

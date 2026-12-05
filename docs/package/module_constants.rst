@@ -86,6 +86,40 @@ The tuples of codes:
 - ``READ_FUNCTION_CODES``: the functions that only read data, 0x01 to 0x04 and 0x2B (with the MEI type 0x0E): the
   only ones that a read-only server gives to its fallback handler.
 
+Read device identification codes
+--------------------------------
+
+The Read Device ID code of the read device identification (0x2B/0x0E): the ``read_code`` argument of
+:meth:`ModbusClient.read_device_identification() <pyModbusTCP.client.ModbusClient.read_device_identification>`
+(``mbtcp-client device-id -c``), answered by the server from its
+:class:`~pyModbusTCP.server.DeviceIdentification`. ``READ_DEVICE_ID_CODES`` is the tuple of the 4 codes.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 40 10 50
+
+   * - Constant
+     - Code
+     - Access
+   * - ``READ_DEVICE_ID_BASIC``
+     - 0x01
+     - Stream access to the basic objects (0x00 to 0x02: vendor name, product code, revision)
+   * - ``READ_DEVICE_ID_REGULAR``
+     - 0x02
+     - Stream access to the regular objects (0x03 to 0x7F)
+   * - ``READ_DEVICE_ID_EXTENDED``
+     - 0x03
+     - Stream access to the extended objects (0x80 to 0xFF)
+   * - ``READ_DEVICE_ID_SPECIFIC``
+     - 0x04
+     - Individual access to one specific object (``object_id``)
+
+.. code-block:: python
+
+    from pyModbusTCP.constants import READ_DEVICE_ID_REGULAR
+
+    response = client.read_device_identification(READ_DEVICE_ID_REGULAR)
+
 Modbus exception codes
 ----------------------
 

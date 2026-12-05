@@ -26,6 +26,11 @@ from ..constants import (
     MAX_PDU_SIZE,
     MEI_TYPE_READ_DEVICE_ID,
     READ_COILS,
+    READ_DEVICE_ID_BASIC,
+    READ_DEVICE_ID_CODES,
+    READ_DEVICE_ID_EXTENDED,
+    READ_DEVICE_ID_REGULAR,
+    READ_DEVICE_ID_SPECIFIC,
     READ_DISCRETE_INPUTS,
     READ_HOLDING_REGISTERS,
     READ_INPUT_REGISTERS,
@@ -212,7 +217,8 @@ def write_read_multiple_registers(req: Request) -> bytes:
 
 
 # read device identification, stream access: ReadDevId code -> (first, last) object id of its category
-_DEVICE_ID_STREAM_RANGES = {1: (0x00, 0x02), 2: (0x03, 0x7f), 3: (0x80, 0xff)}
+_DEVICE_ID_STREAM_RANGES = {READ_DEVICE_ID_BASIC: (0x00, 0x02), READ_DEVICE_ID_REGULAR: (0x03, 0x7f),
+                            READ_DEVICE_ID_EXTENDED: (0x80, 0xff)}
 
 
 def encapsulated_interface_transport(req: Request) -> bytes:
@@ -227,18 +233,18 @@ def encapsulated_interface_transport(req: Request) -> bytes:
         raise IllegalFunction()
     _check_size(req, 4)
     (device_id_code, object_id) = req.unpack('BB', 2, 4)
-    if device_id_code not in (1, 2, 3, 4):
+    if device_id_code not in READ_DEVICE_ID_CODES:
         raise IllegalDataValue()
     device_id = req.device_id
     if device_id is None:
         raise IllegalFunction()
-    if device_id_code == 4:
+    if device_id_code == READ_DEVICE_ID_SPECIFIC:
         # individual access: an unknown object is an illegal data address
         if object_id not in device_id:
             raise IllegalDataAddress()
         objects = device_id.items(start=object_id, end=object_id)
     else:
-        # stream access: basic (code 1), regular (code 2) or extended (code 3) objects
+        # stream access: basic, regular or extended objects (READ_DEVICE_ID_BASIC, _REGULAR, _EXTENDED)
         first_id, last_id = _DEVICE_ID_STREAM_RANGES[device_id_code]
         # an object id that is not a known object of the category: restart at its first object (as the spec
         # requires for object 0)

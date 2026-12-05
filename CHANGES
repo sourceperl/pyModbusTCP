@@ -146,6 +146,9 @@ Revision history for pyModbusTCP
     - server: a space given by its text ('coils') to the store API (transactions, store.app, map(), size(),
       addresses(), SpaceAccess, ChangeEvent.of()) raises TypeError with the right form (Space.COILS), at once: it
       raised KeyError or AttributeError, without telling why. A wrapper refuses it before its rule.
+    - constants: READ_DEVICE_ID_BASIC, READ_DEVICE_ID_REGULAR, READ_DEVICE_ID_EXTENDED, READ_DEVICE_ID_SPECIFIC (and
+      READ_DEVICE_ID_CODES), the Read Device ID codes of read_device_identification(read_code=...) instead of the
+      numbers 1 to 4.
     - server: new Access enum (Access.READ, Access.WRITE), the access given to the check of the store wrappers (Guard
       function, StoreWrapper.check()), like Space: ``access is Access.WRITE``. A str too, equal to its value: the rules
       written with 'read' and 'write' still work (a function typed with Literal['read', 'write'] needs Access).
