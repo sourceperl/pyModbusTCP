@@ -97,7 +97,8 @@ class ModbusServer:
         :type port: int
         :param no_block: no block mode, i.e. start() will return (default is False)
         :type no_block: bool
-        :param ipv6: use ipv6 stack (default is False)
+        :param ipv6: use ipv6 stack (default is False). A host given as an IP address of the other IP version is\
+            refused (ValueError)
         :type ipv6: bool
         :param dual_stack: with ipv6=True, also accept the IPv4 clients on the IPv6 socket (like '::' for every IPv4\
             and IPv6 interface), given as IPv4-mapped addresses (::ffff:a.b.c.d). Default False: an IPv6 server only\
@@ -162,6 +163,7 @@ class ModbusServer:
         dual_stack = _validators.validate_bool(dual_stack, 'dual_stack')
         if dual_stack and not ipv6:
             raise ValueError('dual_stack needs ipv6=True (an IPv4 socket only takes IPv4 clients)')
+        _validators.check_host_ip_version(host, ipv6)
 
         # validate complex objects (data storage and function handlers)
         stores = _validators.validate_store(store)
@@ -529,6 +531,13 @@ class ModbusServer:
             return EXP_ILLEGAL_FUNCTION
         return handler, store
 
+    def _check_host_ip_version(self) -> None:
+        """host and ipv6 can be changed one by one after the constructor: checked together by start()."""
+        try:
+            _validators.check_host_ip_version(self.host, self.ipv6)
+        except ValueError as e:
+            raise NetworkError(str(e)) from e
+
     def start(self) -> tuple[str, int]:
         """Start the server.
 
@@ -546,6 +555,7 @@ class ModbusServer:
             # init TCP server
             # always need a fresh instance since server_close() destroys the underlying socket file descriptor
             tcp_server: CustomThreadingTCPServer | None = None
+            self._check_host_ip_version()
             try:
                 # IPv4 or IPv6: handled by the server class, the socket is created in its constructor
                 tcp_server = self.CustomThreadingTCPServer((self.host, self.port), self.ModbusRequestHandler,

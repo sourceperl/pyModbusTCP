@@ -265,7 +265,7 @@ class TestUtils(unittest.TestCase):
                     ModbusServer(host=host)
             for host in ('192.168.10.1', '::1', 'plc.local'):
                 self.assertIs(valid_host(host), True, host)
-            self.assertEqual(ModbusServer(host='fe80::1%eth0').host, 'fe80::1%eth0')
+            self.assertEqual(ModbusServer(host='fe80::1%eth0', ipv6=True).host, 'fe80::1%eth0')
 
     def test_valid_host_rejects_trailing_newline(self) -> None:
         self.assertTrue(valid_host('example.com'))

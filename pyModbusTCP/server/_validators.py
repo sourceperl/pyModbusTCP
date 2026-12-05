@@ -44,6 +44,24 @@ def validate_host(host: str) -> str:
     return host
 
 
+def check_host_ip_version(host: str, ipv6: bool) -> None:
+    """Refuse a host given as an IP address of the other IP version than the socket: bind() would only fail with a
+    cryptic error ("address family not supported"). A hostname is resolved by start() in the IP version of the
+    socket. An IPv4-mapped IPv6 address (::ffff:a.b.c.d) is left to the system.
+
+    :raises ValueError: an IPv6 address without ipv6=True, an IPv4 address with ipv6=True
+    """
+    try:
+        ip = ipaddress.ip_address(host.partition('%')[0])
+    except ValueError:
+        return
+    if ip.version == 6 and not ipv6 and ip.ipv4_mapped is None:
+        raise ValueError(f'host {host!r} is an IPv6 address: it needs ipv6=True')
+    if ip.version == 4 and ipv6:
+        hint = '\'::\' to listen on every IPv6 interface' if ip.is_unspecified else 'an IPv6 address'
+        raise ValueError(f'host {host!r} is an IPv4 address: ipv6=True needs {hint} (or ipv6=False for this host)')
+
+
 def validate_port(port: int) -> int:
     # bool is an int subclass: port=True would silently be port 1
     if isinstance(port, bool) or not isinstance(port, int):

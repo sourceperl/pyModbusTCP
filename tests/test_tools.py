@@ -1031,6 +1031,21 @@ def test_ipv6_host_needs_ipv6_flag(tool: str, host: str, capsys: pytest.CaptureF
 
 
 @pytest.mark.parametrize('tool', ['server', 'tcp_to_rtu_gw'])
+@pytest.mark.parametrize('host, message', [('127.0.0.1', '-H 127.0.0.1 is an IPv4 address: remove -6'),
+                                           ('0.0.0.0', '-H 0.0.0.0 is an IPv4 address: use -H :: (every IPv6')])
+def test_ipv4_host_with_ipv6_flag(tool: str, host: str, message: str, capsys: pytest.CaptureFixture[str]) -> None:
+    """An IPv4 -H address with -6: a clear message, not the "address family" error of the IPv6 socket."""
+    if tool != 'server':
+        pytest.importorskip('serial')
+    import importlib
+    module = importlib.import_module('pyModbusTCP.tools.' + tool)
+    with pytest.raises(SystemExit) as exc:
+        module.main(['-6', '-H', host] + ([] if tool == 'server' else ['/dev/null']))
+    assert exc.value.code == 2
+    assert message in capsys.readouterr().err
+
+
+@pytest.mark.parametrize('tool', ['server', 'tcp_to_rtu_gw'])
 def test_dual_stack_needs_ipv6_flag(tool: str, capsys: pytest.CaptureFixture[str]) -> None:
     """--dual-stack without -6: a clear message (an IPv4 socket only takes IPv4 clients), exit status 2."""
     if tool != 'server':

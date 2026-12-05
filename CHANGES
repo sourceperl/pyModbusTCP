@@ -149,6 +149,10 @@ Revision history for pyModbusTCP
     - client: ip_version (keyword-only, a property too), the IP version of the connection like ping -4/-6: None
       (default, any), 4 (IPv4 only) or 6 (IPv6 only); a host of the other IP version is refused. New -4/-6 options
       of mbtcp-client and mbtcp-rtu2tcp (connection to the server).
+    - server: a host given as an IP address of the other IP version than ipv6 is refused (ValueError by the
+      constructor, NetworkError by start() after a change of host or ipv6), like '127.0.0.1' or '0.0.0.0' with
+      ipv6=True: a clear message instead of "address family not supported" from bind(). mbtcp-server and
+      mbtcp-tcp2rtu: -6 with an IPv4 -H address is an argument error.
     - constants: READ_DEVICE_ID_BASIC, READ_DEVICE_ID_REGULAR, READ_DEVICE_ID_EXTENDED, READ_DEVICE_ID_SPECIFIC (and
       READ_DEVICE_ID_CODES), the Read Device ID codes of read_device_identification(read_code=...) instead of the
       numbers 1 to 4.

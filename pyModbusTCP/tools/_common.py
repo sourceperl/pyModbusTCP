@@ -195,21 +195,29 @@ def add_ip_version_args(parser: argparse.ArgumentParser) -> None:
                        help='connect with IPv6 only (default: any IP version of the host)')
 
 
+def _ip_version(host: str) -> int | None:
+    """The IP version of a host given as an IP address, None for a hostname."""
+    try:
+        return ipaddress.ip_address(host.split('%')[0]).version
+    except ValueError:
+        return None
+
+
 def check_ip_version_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
     """Refuse -4/-6 with a host given as an IP address of the other version (it can never be reached)."""
-    try:
-        ipaddress_version = ipaddress.ip_address(args.host.split('%')[0]).version
-    except ValueError:
-        return
-    if args.ip_version is not None and ipaddress_version != args.ip_version:
-        parser.error(f'-H {args.host} is an IPv{ipaddress_version} address: remove -{args.ip_version}')
+    version = _ip_version(args.host)
+    if args.ip_version is not None and version is not None and version != args.ip_version:
+        parser.error(f'-H {args.host} is an IPv{version} address: remove -{args.ip_version}')
 
 
 def check_listen_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
-    """Refuse an IPv6 listen address without -6: the IPv4 socket can't bind it (a cryptic "address family" error),
-    and --dual-stack without -6 (an IPv4 socket only takes IPv4 clients)."""
+    """Refuse an IPv6 listen address without -6 and an IPv4 one with -6: the socket can't bind it (a cryptic
+    "address family" error), and --dual-stack without -6 (an IPv4 socket only takes IPv4 clients)."""
     if ':' in args.host and not args.ipv6:
         parser.error(f'-H {args.host} is an IPv6 address: add -6')
+    if args.ipv6 and _ip_version(args.host) == 4:
+        hint = 'use -H :: (every IPv6 interface)' if args.host == '0.0.0.0' else 'remove -6'
+        parser.error(f'-H {args.host} is an IPv4 address: {hint}')
     if getattr(args, 'dual_stack', False) and not args.ipv6:
         parser.error('--dual-stack needs -6 (an IPv6 socket that also accepts the IPv4 clients)')
 

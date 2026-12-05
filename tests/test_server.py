@@ -238,7 +238,7 @@ class TestModbusServer(unittest.TestCase):
         for host in ('127.0.0.1', '0.0.0.0', '::', '::1', 'localhost', 'plc-gw.local', 'fe80::1%eth0', 'fe80::1%2',
                      '::ffff:127.0.0.1'):
             with self.subTest(host=host):
-                self.assertEqual(ModbusServer(host=host).host, host)
+                self.assertEqual(ModbusServer(host=host, ipv6=':' in host).host, host)
         # a link-local IPv6 address needs its interface (it tells the link to listen on), an interface on another
         # address is a configuration error
         with self.assertRaisesRegex(ValueError, 'link-local IPv6 address: give its interface'):
@@ -1457,6 +1457,35 @@ def dual_stack_available() -> bool:
         return True
     except OSError:
         return False
+
+
+class TestHostIpVersion(unittest.TestCase):
+    """A host given as an IP address of the other IP version than the socket (ipv6): a clear error, never the
+    "address family not supported" error of bind()."""
+
+    def test_constructor(self) -> None:
+        for host, ipv6, message in (('::1', False, "'::1' is an IPv6 address: it needs ipv6=True"),
+                                    ('fe80::1%eth0', False, 'needs ipv6=True'),
+                                    ('127.0.0.1', True, "'127.0.0.1' is an IPv4 address: ipv6=True needs an IPv6"),
+                                    ('0.0.0.0', True, "ipv6=True needs '::' to listen on every IPv6 interface")):
+            with self.subTest(host=host, ipv6=ipv6), self.assertRaisesRegex(ValueError, message):
+                ModbusServer(host=host, ipv6=ipv6)
+        # same IP version, a hostname (resolved by start() in the IP version of the socket), an IPv4-mapped address
+        for host, ipv6 in (('127.0.0.1', False), ('::1', True), ('localhost', False), ('localhost', True),
+                           ('::ffff:127.0.0.1', False), ('::ffff:127.0.0.1', True)):
+            with self.subTest(host=host, ipv6=ipv6):
+                ModbusServer(host=host, ipv6=ipv6)
+
+    def test_start(self) -> None:
+        """host and ipv6 changed one by one after the constructor: checked by start(), before any socket."""
+        server = ModbusServer(host='127.0.0.1', port=0, no_block=True)
+        server.ipv6 = True
+        factory = mock.Mock()
+        server.CustomThreadingTCPServer = factory
+        with self.assertRaisesRegex(ModbusServer.NetworkError, 'is an IPv4 address'):
+            server.start()
+        factory.assert_not_called()
+        self.assertFalse(server.is_running)
 
 
 class TestDualStackOption(unittest.TestCase):
