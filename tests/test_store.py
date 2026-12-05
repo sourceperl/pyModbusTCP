@@ -478,6 +478,38 @@ class TestWrappers(unittest.TestCase):
         self.assertEqual(repr(store), 'ReadOnly(MemoryStore(coils=16, discrete_inputs=16, holding_registers=16, '
                                       'input_registers=16))')
 
+    def test_read_only_spaces_validation(self) -> None:
+        """Only Space members: a space by its text never matched an access, ReadOnly protected nothing (fail open)."""
+        for spaces, message in ((['coils'], "not 'coils' (Space('coils') for its value)"),
+                                (['cols'], "not 'cols'"),
+                                ([Space.COILS, 'holding_registers'], "not 'holding_registers'"),
+                                ([0], 'not 0'),
+                                ('coils', 'not a str'),
+                                (b'coils', 'not a str'),
+                                (Space.COILS, 'iterable of Space')):
+            with self.subTest(spaces=spaces), self.assertRaises(TypeError) as cm:
+                ReadOnly(MemoryStore(16), spaces=spaces)  # type: ignore[arg-type]
+            self.assertIn(message, str(cm.exception))
+        # the valid forms: None (every space), an iterable of Space (a generator too), empty (no space)
+        self.assertEqual(ReadOnly(MemoryStore(16)).spaces, frozenset(Space))
+        self.assertEqual(ReadOnly(MemoryStore(16), spaces=(s for s in [C, H])).spaces, {C, H})
+        self.assertEqual(ReadOnly(MemoryStore(16), spaces=[]).spaces, frozenset())
+
+    def test_read_only_on_a_server(self) -> None:
+        """A write of a read-only space, on a server: "illegal function", nothing written."""
+        store = ReadOnly(MemoryStore(16), spaces=[C])
+        server = ModbusServer(host='127.0.0.1', port=0, no_block=True, store=store)
+        _, port = server.start()
+        try:
+            client = ModbusClient(host='127.0.0.1', port=port, timeout=2.0)
+            self.assertFalse(client.write_single_coil(0, True))
+            self.assertEqual(client.last_except, 0x01)
+            self.assertTrue(client.write_single_register(0, 1))
+            client.close()
+        finally:
+            server.stop()
+        self.assertEqual(store.app.coils.read(0), [False])
+
     def test_access_control(self) -> None:
         store = AccessControl(MemoryStore(16), read_hosts=['10.0.0.0/8', '127.0.0.1'], write_hosts=['127.0.0.1'])
         with store.transaction(client_ctx('127.0.0.1')) as tx:

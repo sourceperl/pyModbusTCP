@@ -94,16 +94,39 @@ class StoreWrapper(DataStore):
         return self.store.app
 
 
+def _validate_spaces(spaces: Iterable[Space] | None) -> frozenset[Space]:
+    """The read-only spaces of a ReadOnly: every space for None, else Space members only.
+
+    A space given by its text ('coils') would never match the Space of an access: the wrapper would protect nothing,
+    without any error. So anything but a Space is refused (TypeError), like a single str (read char by char).
+    """
+    if spaces is None:
+        return frozenset(Space)
+    if isinstance(spaces, (str, bytes)):
+        raise TypeError(f'spaces must be an iterable of Space (like [Space.COILS]) or None, not a str: {spaces!r}')
+    try:
+        items = list(spaces)
+    except TypeError:
+        raise TypeError(f'spaces must be an iterable of Space (like [Space.COILS]) or None, not {spaces!r}') from None
+    for item in items:
+        if not isinstance(item, Space):
+            hint = f' (Space({item!r}) for its value)' if item in {space.value for space in Space} else ''
+            raise TypeError(f'spaces items must be Space members (like Space.COILS), not {item!r}{hint}')
+    return frozenset(items)
+
+
 class ReadOnly(StoreWrapper):
     """Refuse the client writes ("illegal function" exception), in every space or in some of them."""
 
     def __init__(self, store: DataStore, spaces: Iterable[Space] | None = None) -> None:
         """
         :param store: the wrapped store
-        :param spaces: the read-only spaces (default: every space)
+        :param spaces: the read-only spaces, Space members (like [Space.COILS]); default: every space. Anything else
+            (a space by its text, 'coils') raises TypeError: it would never match an access, the wrapper would protect
+            nothing. An empty iterable protects no space.
         """
         super().__init__(store)
-        self.spaces = frozenset(Space) if spaces is None else frozenset(spaces)
+        self.spaces = _validate_spaces(spaces)
 
     def check(self, ctx: RequestContext, access: Access, space: Space, address: int, count: int) -> None:
         # == and not "is": a direct call of check() with the text ('write') is still right

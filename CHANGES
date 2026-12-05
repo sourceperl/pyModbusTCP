@@ -140,6 +140,9 @@ Revision history for pyModbusTCP
       and AccessControl see it: a Guard, a handler or a listener that compares it with an IPv4 address matches it
       (security). ClientInfo.ip gives it as an ipaddress object, the form to use in an access rule
       (ctx.client.ip in ip_network('192.168.1.0/24')).
+    - server: ReadOnly(spaces=...) only takes Space members (TypeError otherwise): a space given by its text
+      (['coils']), or a single str, never matched an access and the wrapper protected nothing, without any error
+      (security).
     - server: new Access enum (Access.READ, Access.WRITE), the access given to the check of the store wrappers (Guard
       function, StoreWrapper.check()), like Space: ``access is Access.WRITE``. A str too, equal to its value: the rules
       written with 'read' and 'write' still work (a function typed with Literal['read', 'write'] needs Access).
