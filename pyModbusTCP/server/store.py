@@ -61,6 +61,20 @@ class Space(Enum):
         return words
 
 
+def _checked_space(space: Any) -> Space:
+    """Return space if it is a Space, else raise TypeError with the right form.
+
+    A space given by its text ('coils') or by a typo would fail later with an error that doesn't tell why (KeyError,
+    AttributeError), or never match a rule: it is refused at once, with the Space to use.
+    """
+    if isinstance(space, Space):
+        return space
+    hint = ''
+    if isinstance(space, str) and space in {member.value for member in Space}:
+        hint = f' (Space({space!r}) for its value)'
+    raise TypeError(f'space must be a Space (like Space.COILS), not {space!r}{hint}')
+
+
 @dataclass(frozen=True)
 class RequestContext:
     """Where a request comes from: given to the transactions, the store wrappers and the change listeners.
@@ -158,6 +172,7 @@ class ChangeEvent:
 
     def of(self, space: Space) -> tuple[Change, ...]:
         """The changes in a data space."""
+        space = _checked_space(space)
         return tuple(change for change in self.changes if change.space is space)
 
 
@@ -176,6 +191,7 @@ class Transaction(ABC):
 
         :returns: a list of count bool (space of bits) or int (space of registers)
         :raises ModbusException: like IllegalDataAddress for an address out of the space
+        :raises TypeError: if space is not a Space (like a text, 'coils')
         """
 
     @abstractmethod
@@ -183,7 +199,8 @@ class Transaction(ABC):
         """Write values from address (nothing is written if a part of the range is invalid).
 
         :raises ModbusException: like IllegalDataAddress for an address out of the space
-        :raises TypeError, ValueError: for an invalid value (see Space.check_values())
+        :raises TypeError, ValueError: for an invalid value (see Space.check_values()), TypeError if space is not a
+            Space (like a text, 'coils')
         """
 
 
@@ -255,6 +272,7 @@ class _MemoryTransaction(Transaction):
         self._journal: list[tuple[Space, int, list[Any], list[Any]]] = []
 
     def read(self, space: Space, address: int, count: int = 1) -> list[Any]:
+        space = _checked_space(space)
         values: list[Any] = []
         memory, start = self._store._data[space], self._store._start[space]
         for mapping, seg_address, seg_count in self._store._segments(space, address, count):
@@ -279,6 +297,7 @@ class _MemoryTransaction(Transaction):
         return values
 
     def write(self, space: Space, address: int, values: Iterable[Any]) -> None:
+        space = _checked_space(space)
         values = space.check_values(values)
         if not values:
             return
@@ -411,10 +430,11 @@ class MemoryStore(DataStore):
 
     def size(self, space: Space) -> int:
         """The number of addresses of a space in memory (the mapped ranges are not counted)."""
-        return len(self._data[space])
+        return len(self._data[_checked_space(space)])
 
     def addresses(self, space: Space) -> range:
         """The addresses of a space in memory, like range(0, 65536) (the mapped ranges are not counted)."""
+        space = _checked_space(space)
         start = self._start[space]
         return range(start, start + len(self._data[space]))
 
@@ -501,7 +521,9 @@ class MemoryStore(DataStore):
             "illegal data address" exception). The store can't restore what this function did if the transaction
             fails afterwards: only the values in memory are restored.
         :raises ValueError: if the range overlaps another mapped range, or is out of 0 to 65535
+        :raises TypeError: if space is not a Space (like a text, 'coils')
         """
+        space = _checked_space(space)
         if address < 0 or count < 1 or address + count > 0x10000:
             raise ValueError('a mapped range must be in the 0 to 65535 address range')
         new = _Mapping(address, count, read, write)
@@ -608,7 +630,7 @@ class SpaceAccess:
 
     def __init__(self, store: DataStore, space: Space) -> None:
         self.store = store
-        self.space = space
+        self.space = _checked_space(space)
 
     def __repr__(self) -> str:
         return f'{type(self).__name__}({self.space.value})'

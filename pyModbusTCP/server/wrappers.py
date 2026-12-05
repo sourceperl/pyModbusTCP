@@ -18,7 +18,15 @@ from typing import Any
 from . import _validators
 from ._common import client_ip
 from .errors import IllegalDataAddress, IllegalFunction
-from .store import AppAccess, DataStore, Listener, RequestContext, Space, Transaction
+from .store import (
+    AppAccess,
+    DataStore,
+    Listener,
+    RequestContext,
+    Space,
+    Transaction,
+    _checked_space,
+)
 
 
 class Access(str, Enum):
@@ -49,10 +57,13 @@ class _CheckedTransaction(Transaction):
         self._tx = tx
 
     def read(self, space: Space, address: int, count: int = 1) -> list[Any]:
+        # checked before the rules: a rule always gets a Space (a text would never match "space is Space.COILS")
+        space = _checked_space(space)
         self._wrapper.check(self._ctx, Access.READ, space, address, count)
         return self._tx.read(space, address, count)
 
     def write(self, space: Space, address: int, values: Iterable[Any]) -> None:
+        space = _checked_space(space)
         values = list(values)
         self._wrapper.check(self._ctx, Access.WRITE, space, address, len(values))
         self._tx.write(space, address, values)

@@ -143,6 +143,9 @@ Revision history for pyModbusTCP
     - server: ReadOnly(spaces=...) only takes Space members (TypeError otherwise): a space given by its text
       (['coils']), or a single str, never matched an access and the wrapper protected nothing, without any error
       (security).
+    - server: a space given by its text ('coils') to the store API (transactions, store.app, map(), size(),
+      addresses(), SpaceAccess, ChangeEvent.of()) raises TypeError with the right form (Space.COILS), at once: it
+      raised KeyError or AttributeError, without telling why. A wrapper refuses it before its rule.
     - server: new Access enum (Access.READ, Access.WRITE), the access given to the check of the store wrappers (Guard
       function, StoreWrapper.check()), like Space: ``access is Access.WRITE``. A str too, equal to its value: the rules
       written with 'read' and 'write' still work (a function typed with Literal['read', 'write'] needs Access).

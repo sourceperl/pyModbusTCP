@@ -5,6 +5,7 @@ import sys
 import threading
 import time
 import unittest
+from collections.abc import Callable
 from typing import Any
 from unittest import mock
 
@@ -33,6 +34,7 @@ from pyModbusTCP.server import (
     RequestContext,
     SlaveDeviceFailure,
     Space,
+    SpaceAccess,
     StoreWrapper,
 )
 from pyModbusTCP.server.store import _MemoryTransaction
@@ -464,6 +466,12 @@ class TestTypedAccess(unittest.TestCase):
             regs.read_float32(15)
 
 
+def _in_transaction(store: MemoryStore, action: Any) -> Any:
+    """Run action(tx) in an application transaction of store."""
+    with store.transaction() as tx:
+        return action(tx)
+
+
 class TestWrappers(unittest.TestCase):
     def test_read_only(self) -> None:
         store = ReadOnly(MemoryStore(16), spaces=[C])
@@ -494,6 +502,47 @@ class TestWrappers(unittest.TestCase):
         self.assertEqual(ReadOnly(MemoryStore(16)).spaces, frozenset(Space))
         self.assertEqual(ReadOnly(MemoryStore(16), spaces=(s for s in [C, H])).spaces, {C, H})
         self.assertEqual(ReadOnly(MemoryStore(16), spaces=[]).spaces, frozenset())
+
+    def test_space_as_text_refused(self) -> None:
+        """A space by its text (or a typo) is refused at once with the right form, on every access of the store API:
+        it failed later with an error that didn't tell why (KeyError, AttributeError)."""
+        store = MemoryStore(16)
+        hint = "not 'coils' (Space('coils') for its value)"
+        accesses: dict[str, Callable[[Any], Any]] = {
+            'app.read': lambda s: store.app.read(s, 0),
+            'app.write': lambda s: store.app.write(s, 0, [True]),
+            'transaction read': lambda s: _in_transaction(store, lambda tx: tx.read(s, 0)),
+            'transaction write': lambda s: _in_transaction(store, lambda tx: tx.write(s, 0, [True])),
+            'size': lambda s: store.size(s),
+            'addresses': lambda s: store.addresses(s),
+            'map': lambda s: store.map(s, 100, 1, read=lambda a, c, ctx: [False] * c),
+            'SpaceAccess': lambda s: SpaceAccess(store, s),
+            'ChangeEvent.of': lambda s: ChangeEvent(None, writes=()).of(s),
+        }
+        for name, access in accesses.items():
+            for space, message in (('coils', hint), ('cols', "not 'cols'"), (0, 'not 0')):
+                with self.subTest(access=name, space=space), self.assertRaises(TypeError) as cm:
+                    access(space)
+                self.assertIn(message, str(cm.exception))
+        # nothing was written, nothing mapped
+        self.assertEqual(store.app.read(C, 0), [False])
+        store.map(C, 100, 1, read=lambda a, c, ctx: [True] * c)
+
+    def test_space_as_text_before_the_rules(self) -> None:
+        """Through a wrapper: refused before the rule, which always gets a Space."""
+        seen: list[Any] = []
+
+        def check(ctx: RequestContext, access: Access, space: Space, address: int, count: int) -> bool:
+            seen.append(space)
+            return True
+
+        store = Guard(MemoryStore(16), check)
+        with store.transaction(client_ctx()) as tx:
+            for access in (lambda: tx.read('coils', 0), lambda: tx.write('coils', 0, [True])):  # type: ignore[arg-type]
+                with self.assertRaises(TypeError):
+                    access()
+            tx.read(C, 0)
+        self.assertEqual(seen, [C])
 
     def test_read_only_on_a_server(self) -> None:
         """A write of a read-only space, on a server: "illegal function", nothing written."""
