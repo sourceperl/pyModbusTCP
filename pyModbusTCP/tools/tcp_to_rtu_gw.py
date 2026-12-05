@@ -360,6 +360,11 @@ BYTE_COUNT_REQUESTS = {WRITE_MULTIPLE_COILS: 5, WRITE_MULTIPLE_REGISTERS: 5, WRI
 READ_DEVICE_ID_REQUEST_SIZE = 4
 
 
+def _byte_count_of_quantity(func_code: int, quantity: int) -> int:
+    """The byte count of the data of a write of quantity coils (0x0F) or registers (0x10, 0x17)."""
+    return (quantity + 7) // 8 if func_code == WRITE_MULTIPLE_COILS else 2 * quantity
+
+
 def request_size_ok(pdu: bytes) -> bool:
     """Check the size of a request PDU of a standard function: exactly its fields, no byte missing, no byte after them.
 
@@ -368,6 +373,11 @@ def request_size_ok(pdu: bytes) -> bool:
     take the bytes after the request for the next frame: a request to any slave, for any function, hidden behind an
     allowed one (like a write behind a read with --read-only, a diagnostics 0x08 behind a 0x03). Such a request never
     reaches the serial line.
+
+    For 0x0F, 0x10 and 0x17, the byte count must also match the quantity written (just before it): a slave that
+    finds the end of the frame by the quantity, instead of the byte count, would also take bytes of the data for the
+    next frame. Only the fields of the frame are checked against each other: their values (a quantity out of range...)
+    are left to the slave, which answers its own exception.
 
     The functions whose size is unknown to the gateway (diagnostics 0x08, the other MEI types of 0x2B, the functions of
     a vendor...) are accepted as is: they are only relayed if --functions allows them.
@@ -380,7 +390,10 @@ def request_size_ok(pdu: bytes) -> bool:
         return len(pdu) == FIXED_SIZE_REQUESTS[func_code]
     if func_code in BYTE_COUNT_REQUESTS:
         index = BYTE_COUNT_REQUESTS[func_code]
-        return len(pdu) > index and len(pdu) == index + 1 + pdu[index]
+        if not (len(pdu) > index and len(pdu) == index + 1 + pdu[index]):
+            return False
+        # the quantity written: the 2 bytes before the byte count
+        return pdu[index] == _byte_count_of_quantity(func_code, int.from_bytes(pdu[index - 2:index], 'big'))
     if func_code == READ_FILE_RECORD:
         return is_read_file_record(pdu)
     if func_code == WRITE_FILE_RECORD:
@@ -413,12 +426,10 @@ def broadcast_error(pdu: bytes) -> int:
     if func_code == WRITE_SINGLE_COIL and pdu[3:5] not in (b'\x00\x00', b'\xff\x00'):
         return EXP_DATA_VALUE
     if func_code in (WRITE_MULTIPLE_COILS, WRITE_MULTIPLE_REGISTERS):
+        # the byte count matches the quantity (see request_size_ok()): the range of the quantity
         address, quantity = int.from_bytes(pdu[1:3], 'big'), int.from_bytes(pdu[3:5], 'big')
-        if func_code == WRITE_MULTIPLE_COILS:
-            valid = 1 <= quantity <= MAX_WRITE_COILS and pdu[5] == (quantity + 7) // 8
-        else:
-            valid = 1 <= quantity <= MAX_WRITE_REGISTERS and pdu[5] == 2 * quantity
-        if not valid:
+        max_quantity = MAX_WRITE_COILS if func_code == WRITE_MULTIPLE_COILS else MAX_WRITE_REGISTERS
+        if not 1 <= quantity <= max_quantity:
             return EXP_DATA_VALUE
         if address + quantity > 0x10000:
             return EXP_DATA_ADDRESS

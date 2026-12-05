@@ -159,7 +159,10 @@ the size of its fields, with `--functions all` too: a missing byte, or a byte af
 (illegal data value) and is never written on the serial line. The PDU of a request is written in one RTU frame, with a
 CRC at its end: a slave that ends a frame by its size (from the function code and the byte count, not by the silence
 of 3.5 chars, like some small firmwares) would take the bytes after a request for the next frame, a hidden request to
-any slave, for any function (a write behind a read with `--read-only`, a diagnostics 0x08 behind a 0x03). The
+any slave, for any function (a write behind a read with `--read-only`, a diagnostics 0x08 behind a 0x03). For the
+writes 0x0F, 0x10 and 0x17, the byte count must also match the quantity written, for a slave that ends the frame by
+the quantity: a mismatch gets the exception 0x03, like from a slave. Only the fields are checked against each other:
+the values (a quantity out of range...) are left to the slave, which answers its own exception. The
 functions whose size is unknown to the gateway (diagnostics 0x08, the other MEI types of 0x2B, the vendor functions)
 are relayed as is when `--functions` allows them: only allow them for slaves that you trust with them.
 

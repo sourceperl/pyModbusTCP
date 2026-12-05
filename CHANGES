@@ -156,6 +156,9 @@ Revision history for pyModbusTCP
     - server: dual_stack=True needs host '::' (or an IPv4-mapped address): with another host, like '::1' or
       'localhost', it silently changed nothing (no IPv4 client can reach it), now a ValueError (NetworkError by
       start() after a change). mbtcp-server and mbtcp-tcp2rtu: -6 --dual-stack without -H :: is an argument error.
+    - mbtcp-tcp2rtu: the byte count of 0x0F, 0x10 and 0x17 must match the quantity written (exception 0x03, never
+      written on the serial line): with a byte count larger than the data of the quantity, a slave that ends a frame
+      by the quantity would take the rest of the data for a hidden request to any slave, for any function.
     - constants: READ_DEVICE_ID_BASIC, READ_DEVICE_ID_REGULAR, READ_DEVICE_ID_EXTENDED, READ_DEVICE_ID_SPECIFIC (and
       READ_DEVICE_ID_CODES), the Read Device ID codes of read_device_identification(read_code=...) instead of the
       numbers 1 to 4.

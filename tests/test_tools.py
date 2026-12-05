@@ -1178,6 +1178,10 @@ def test_tcp2rtu_request_size_ok() -> None:
         ('0f00000003', False), ('10000000020400010002', True), ('1000000002040001000200', False),
         ('1000000005', False), ('170000000300100001020001', True), ('17000000030010000102000100', False),
         ('1700000003001000', False),
+        # the byte count matches the quantity written (not its range: left to the slave)
+        ('0f00000009020501', True), ('0f0000000902050100', False), ('0f000000080105', True),
+        ('0f0000000901ff', False), ('10000000010400010002', False), ('100000000000', True),
+        ('17000000030010000104000a000b', False), ('1700000003001000020400010002', True),
         # file records: their own format
         ('14070600010000000a', True), ('14070600010000000a00', False), ('14070500010000000a', False),
         ('150906000100000001abcd', True), ('150906000100000001abcdef', False),
@@ -1188,6 +1192,44 @@ def test_tcp2rtu_request_size_ok() -> None:
     ]
     for pdu, expected in cases:
         assert request_size_ok(bytes.fromhex(pdu)) is expected, pdu
+
+
+@pytest.mark.parametrize('kwargs', [{}, {'functions': 'all'}])
+def test_tcp2rtu_no_hidden_frame_after_the_quantity(kwargs: dict[str, Any]) -> None:
+    """A write whose byte count doesn't match its quantity is refused (0x03), never written on the serial line.
+
+    A slave that ends a frame by the quantity written (2 bytes a register for 0x10), instead of the byte count, would
+    take the rest of the data for the next frame. With the 2 bytes after the data of the quantity chosen so that the CRC
+    of the gateway ends that next frame, it's a request to any slave, for any function (here a diagnostics 0x08 to
+    the slave 2, restart communications), hidden behind a write that --functions allows.
+    """
+    pytest.importorskip('serial')
+    from pyModbusTCP.tools import tcp_to_rtu_gw
+    from pyModbusTCP.utils import crc16
+    if kwargs.get('functions') == 'all':
+        kwargs = {'functions': FunctionFilter.parse('all')}
+    hidden = bytes.fromhex('020800010000')
+    for value in range(0x10000):
+        # write 1 register to the slave 1, the byte count of the data and the hidden frame
+        head = bytes.fromhex('011000000001') + bytes([2 + 2 + len(hidden)]) + bytes.fromhex('002a')
+        body = head + value.to_bytes(2, 'big') + hidden
+        if crc16(body) == crc16(hidden):
+            break
+    else:  # pragma: no cover
+        pytest.fail('no 2 bytes for the CRC of the hidden frame')
+    serial_port = RecordingSerial()
+    worker = tcp_to_rtu_gw.TcpToRtuWorker(serial_port, timeout=0.1, **kwargs)  # type: ignore[arg-type]
+    thread = threading.Thread(target=worker.loop, daemon=True)
+    thread.start()
+    srv = ModbusServer(host='127.0.0.1', port=0, no_block=True, functions={}, fallback=worker.relay_request)
+    _, tcp_port = srv.start()
+    try:
+        assert raw_request(tcp_port, body[1:]) == b'\x90\x03'
+        assert serial_port.written == []
+    finally:
+        worker.stop()
+        srv.stop()
+        thread.join(5.0)
 
 
 @pytest.mark.parametrize('kwargs', [{'read_only': True}, {}, {'functions': 'all'}])
