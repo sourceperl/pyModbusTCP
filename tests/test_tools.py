@@ -1059,6 +1059,23 @@ def test_dual_stack_needs_ipv6_flag(tool: str, capsys: pytest.CaptureFixture[str
     assert '--dual-stack needs -6' in capsys.readouterr().err
 
 
+@pytest.mark.parametrize('tool', ['server', 'tcp_to_rtu_gw'])
+@pytest.mark.parametrize('host', [None, '::1', 'localhost'])
+def test_dual_stack_needs_the_wildcard_host(tool: str, host: str | None, capsys: pytest.CaptureFixture[str]) -> None:
+    """-6 --dual-stack on another host than :: (like the default localhost, ::1 with -6): no IPv4 client could reach
+    the server, a clear message instead of a server that silently only accepts IPv6 clients."""
+    if tool != 'server':
+        pytest.importorskip('serial')
+    import importlib
+    module = importlib.import_module('pyModbusTCP.tools.' + tool)
+    args = ['-6', '--dual-stack'] + ([] if host is None else ['-H', host])
+    with pytest.raises(SystemExit) as exc:
+        module.main(args + ([] if tool == 'server' else ['/dev/null']))
+    assert exc.value.code == 2
+    assert f'--dual-stack needs -H :: (every IPv6 and IPv4 interface): on -H {host or "localhost"}' in \
+        capsys.readouterr().err
+
+
 def test_server_tool_dual_stack(monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
     """mbtcp-server -6 [--dual-stack]: the option reaches ModbusServer (IPv6 only without it)."""
     from pyModbusTCP.tools import server as server_tool

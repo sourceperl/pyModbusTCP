@@ -100,8 +100,9 @@ class ModbusServer:
         :param ipv6: use ipv6 stack (default is False). A host given as an IP address of the other IP version is\
             refused (ValueError)
         :type ipv6: bool
-        :param dual_stack: with ipv6=True, also accept the IPv4 clients on the IPv6 socket (like '::' for every IPv4\
-            and IPv6 interface), given as IPv4-mapped addresses (::ffff:a.b.c.d). Default False: an IPv6 server only\
+        :param dual_stack: with ipv6=True and host '::', also accept the IPv4 clients on the IPv6 socket (every IPv4\
+            and IPv6 interface), given as IPv4-mapped addresses (::ffff:a.b.c.d). ValueError with another host (like\
+            '::1' or 'localhost': no IPv4 client could reach it). Default False: an IPv6 server only\
             accepts IPv6 clients, on every system (IPV6_V6ONLY is always set, never left to the system default,\
             which is a dual stack on Linux). ValueError without ipv6=True
         :type dual_stack: bool
@@ -164,6 +165,7 @@ class ModbusServer:
         if dual_stack and not ipv6:
             raise ValueError('dual_stack needs ipv6=True (an IPv4 socket only takes IPv4 clients)')
         _validators.check_host_ip_version(host, ipv6)
+        _validators.check_dual_stack_host(host, dual_stack)
 
         # validate complex objects (data storage and function handlers)
         stores = _validators.validate_store(store)
@@ -531,10 +533,13 @@ class ModbusServer:
             return EXP_ILLEGAL_FUNCTION
         return handler, store
 
-    def _check_host_ip_version(self) -> None:
-        """host and ipv6 can be changed one by one after the constructor: checked together by start()."""
+    def _check_listen_settings(self) -> None:
+        """host, ipv6 and dual_stack can be changed one by one after the constructor: checked together by start()."""
         try:
+            if self.dual_stack and not self.ipv6:
+                raise ValueError('dual_stack needs ipv6=True (an IPv4 socket only takes IPv4 clients)')
             _validators.check_host_ip_version(self.host, self.ipv6)
+            _validators.check_dual_stack_host(self.host, self.dual_stack)
         except ValueError as e:
             raise NetworkError(str(e)) from e
 
@@ -555,7 +560,7 @@ class ModbusServer:
             # init TCP server
             # always need a fresh instance since server_close() destroys the underlying socket file descriptor
             tcp_server: CustomThreadingTCPServer | None = None
-            self._check_host_ip_version()
+            self._check_listen_settings()
             try:
                 # IPv4 or IPv6: handled by the server class, the socket is created in its constructor
                 tcp_server = self.CustomThreadingTCPServer((self.host, self.port), self.ModbusRequestHandler,

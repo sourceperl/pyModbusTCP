@@ -1500,6 +1500,28 @@ class TestDualStackOption(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'needs ipv6=True'):
             ModbusServer(host='0.0.0.0', dual_stack=True)
 
+    def test_dual_stack_needs_the_wildcard_host(self) -> None:
+        """An IPv4 client only reaches an IPv6 socket bound to '::' (or to an IPv4-mapped address): on ::1 or on a
+        hostname like 'localhost' (resolved to ::1), dual_stack would silently change nothing."""
+        for host in ('::1', 'localhost', 'fe80::1%eth0', '2001:db8::1'):
+            with self.subTest(host=host), self.assertRaisesRegex(ValueError, "dual_stack needs host '::'"):
+                ModbusServer(host=host, ipv6=True, dual_stack=True)
+        for host in ('::', '::ffff:127.0.0.1'):
+            with self.subTest(host=host):
+                self.assertTrue(ModbusServer(host=host, ipv6=True, dual_stack=True).dual_stack)
+        # host, ipv6 and dual_stack changed one by one: checked by start(), before any socket
+        server = ModbusServer(host='::', port=0, no_block=True, ipv6=True, dual_stack=True)
+        factory = mock.Mock()
+        server.CustomThreadingTCPServer = factory
+        for name, value, message in (('host', '::1', "needs host '::'"), ('ipv6', False, 'needs ipv6=True')):
+            with self.subTest(name=name), self.assertRaisesRegex(ModbusServer.NetworkError, message):
+                setattr(server, name, value)
+                try:
+                    server.start()
+                finally:
+                    server.host, server.ipv6 = '::', True
+        factory.assert_not_called()
+
     def test_dual_stack_is_a_bool(self) -> None:
         for value in (1, 0, None, 'yes'):
             with self.subTest(value=value), self.assertRaises(TypeError):

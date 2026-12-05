@@ -153,6 +153,9 @@ Revision history for pyModbusTCP
       constructor, NetworkError by start() after a change of host or ipv6), like '127.0.0.1' or '0.0.0.0' with
       ipv6=True: a clear message instead of "address family not supported" from bind(). mbtcp-server and
       mbtcp-tcp2rtu: -6 with an IPv4 -H address is an argument error.
+    - server: dual_stack=True needs host '::' (or an IPv4-mapped address): with another host, like '::1' or
+      'localhost', it silently changed nothing (no IPv4 client can reach it), now a ValueError (NetworkError by
+      start() after a change). mbtcp-server and mbtcp-tcp2rtu: -6 --dual-stack without -H :: is an argument error.
     - constants: READ_DEVICE_ID_BASIC, READ_DEVICE_ID_REGULAR, READ_DEVICE_ID_EXTENDED, READ_DEVICE_ID_SPECIFIC (and
       READ_DEVICE_ID_CODES), the Read Device ID codes of read_device_identification(read_code=...) instead of the
       numbers 1 to 4.

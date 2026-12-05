@@ -62,6 +62,25 @@ def check_host_ip_version(host: str, ipv6: bool) -> None:
         raise ValueError(f'host {host!r} is an IPv4 address: ipv6=True needs {hint} (or ipv6=False for this host)')
 
 
+def check_dual_stack_host(host: str, dual_stack: bool) -> None:
+    """Refuse dual_stack with a host other than '::' or an IPv4-mapped address: an IPv4 client only reaches an IPv6
+    socket bound to the wildcard address '::' (or, on Linux, to an IPv4-mapped address ::ffff:a.b.c.d). On ::1 or
+    on a hostname (resolved to one IPv6 address, like 'localhost' to ::1), dual_stack would silently change nothing.
+
+    :raises ValueError: dual_stack=True with another host
+    """
+    if not dual_stack:
+        return
+    try:
+        ip = ipaddress.ip_address(host.partition('%')[0])
+    except ValueError:
+        ip = None
+    if isinstance(ip, ipaddress.IPv6Address) and (ip.is_unspecified or ip.ipv4_mapped is not None):
+        return
+    raise ValueError(f'dual_stack needs host \'::\' (every IPv6 and IPv4 interface): on {host!r} no IPv4 client can '
+                     'reach the server (listen on \'0.0.0.0\' or an IPv4 address with a second server for that)')
+
+
 def validate_port(port: int) -> int:
     # bool is an int subclass: port=True would silently be port 1
     if isinstance(port, bool) or not isinstance(port, int):

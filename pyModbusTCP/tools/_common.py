@@ -182,7 +182,7 @@ def add_rs485_args(parser: argparse.ArgumentParser) -> None:
                             'default: driver value)')
 
 
-DUAL_STACK_HELP = ('with -6, also accept the IPv4 clients (like -6 -H :: for every IPv4 and IPv6 interface); '
+DUAL_STACK_HELP = ('with -6 -H ::, also accept the IPv4 clients (every IPv4 and IPv6 interface); '
                    'default: an IPv6 server only accepts IPv6 clients, on every system')
 
 
@@ -220,6 +220,9 @@ def check_listen_args(parser: argparse.ArgumentParser, args: argparse.Namespace)
         parser.error(f'-H {args.host} is an IPv4 address: {hint}')
     if getattr(args, 'dual_stack', False) and not args.ipv6:
         parser.error('--dual-stack needs -6 (an IPv6 socket that also accepts the IPv4 clients)')
+    if getattr(args, 'dual_stack', False) and args.host != '::' and not args.host.lower().startswith('::ffff:'):
+        parser.error(f'--dual-stack needs -H :: (every IPv6 and IPv4 interface): on -H {args.host} no IPv4 client '
+                     'can reach the server')
 
 
 def check_rs485_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:

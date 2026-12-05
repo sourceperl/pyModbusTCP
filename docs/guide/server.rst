@@ -434,6 +434,12 @@ default, which is a dual stack on Linux). ``dual_stack=True`` accepts the IPv4 c
     server = ModbusServer(host='::', port=5020, ipv6=True)                    # every IPv6 interface, no IPv4
     server = ModbusServer(host='::', port=5020, ipv6=True, dual_stack=True)   # every IPv6 and IPv4 interface
 
+``dual_stack=True`` needs ``host='::'``: an IPv4 client only reaches an IPv6 socket bound to the wildcard address
+(or, on Linux, to an IPv4-mapped address like ``'::ffff:192.168.1.10'``). With another host, like ``'::1'`` or
+``'localhost'`` (``::1`` with ``ipv6=True``), it is refused (``ValueError``): no IPv4 client could reach the server.
+For the loopback in IPv4 and IPv6, start two servers (``'127.0.0.1'`` and ``'::1'`` with ``ipv6=True``) on the same
+store.
+
 A host given as an IP address must be of the IP version of the socket: an IPv6 address needs ``ipv6=True``, an IPv4
 address (``'127.0.0.1'``, ``'0.0.0.0'``) is refused with it (``ValueError``, ``NetworkError`` from ``start()`` if
 ``host`` or ``ipv6`` was changed after the constructor). A hostname is resolved in the IP version of the socket

@@ -29,7 +29,7 @@ rule written for IPv4 works on every listening mode:
 
 - IPv4 only (default);
 - IPv6 only (-6): an IPv6 server accepts no IPv4 client, on every system;
-- IPv4 and IPv6 on one socket (-6 --dual-stack).
+- IPv4 and IPv6 on one socket (-6 --host :: --dual-stack).
 
 A network test is False for an address of the other version (an IPv4 client is
 never in an IPv6 network): list a network of each version for the clients that
@@ -136,10 +136,12 @@ if __name__ == '__main__':
     parser.add_argument('-H', '--host', type=str, default='localhost', help='Host (default: localhost)')
     parser.add_argument('-p', '--port', type=int, default=502, help='TCP port (default: 502)')
     parser.add_argument('-6', '--ipv6', action='store_true', help='use IPv6 (like -6 -H ::1)')
-    parser.add_argument('--dual-stack', action='store_true', help='with -6, also accept the IPv4 clients')
+    parser.add_argument('--dual-stack', action='store_true', help='with -6 --host ::, also accept the IPv4 clients')
     args = parser.parse_args()
     if args.dual_stack and not args.ipv6:
         parser.error('--dual-stack needs -6 (an IPv4 socket only takes IPv4 clients)')
+    if args.dual_stack and args.host != '::':
+        parser.error(f'--dual-stack needs --host :: (on {args.host}, no IPv4 client can reach the server)')
     if ':' in args.host and not args.ipv6:
         parser.error(f'--host {args.host} is an IPv6 address: add -6')
 
