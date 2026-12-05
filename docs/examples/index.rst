@@ -51,6 +51,8 @@ Server
      - Let the operating system choose a free port (port=0) and read it back.
    * - :doc:`server_schedule`
      - A server stopped every day from 18:00 to 06:00, with a life word updated every 10 seconds.
+   * - :doc:`server_guard`
+     - A Guard with the access rules of the application: who writes which addresses, a maintenance lock (0x06).
    * - :doc:`server_mailbox`
      - A command mailbox: a mapped command register runs the command in the request, 0x17 gets its result at once.
    * - :doc:`server_multi_unit`
@@ -74,6 +76,7 @@ Server
    server_custom_function
    server_device_id
    server_dynamic_port
+   server_guard
    server_schedule
    server_mailbox
    server_multi_unit
