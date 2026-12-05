@@ -82,7 +82,14 @@ from typing import TextIO
 from ..client import ModbusClient
 from ..codec import ByteOrder, Codec, DataType
 from ..constants import MODBUS_PORT, READ_DEVICE_ID_BASIC, READ_DEVICE_ID_CODES
-from ._common import add_version_arg, positive_float, tcp_port, unit_id
+from ._common import (
+    add_ip_version_args,
+    add_version_arg,
+    check_ip_version_args,
+    positive_float,
+    tcp_port,
+    unit_id,
+)
 
 logger = logging.getLogger('mbtcp-client')
 
@@ -145,6 +152,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument('-H', '--host', default='localhost', help='server host (default: localhost)')
     parser.add_argument('-p', '--port', type=tcp_port, default=MODBUS_PORT,
                         help=f'server TCP port (default: {MODBUS_PORT})')
+    add_ip_version_args(parser)
     parser.add_argument('-u', '--unit-id', type=unit_id, default=1, help='unit id, 0 to 255 (default: 1)')
     parser.add_argument('-t', '--timeout', type=positive_float, default=5.0,
                         help='request timeout in s (default: 5.0)')
@@ -929,10 +937,12 @@ def check_write_read(args: argparse.Namespace, parser: argparse.ArgumentParser, 
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    check_ip_version_args(parser, args)
     check_args(args)
     logging.basicConfig(level=logging.DEBUG if args.debug else logging.WARNING, format='%(message)s')
     try:
-        with ModbusClient(host=args.host, port=args.port, unit_id=args.unit_id, timeout=args.timeout) as client:
+        with ModbusClient(host=args.host, port=args.port, unit_id=args.unit_id, timeout=args.timeout,
+                          ip_version=args.ip_version) as client:
             ok = run_command(client, args)
     except (TypeError, ValueError) as e:
         # parameter refused by the library (unit id, address or number of items out of range...)

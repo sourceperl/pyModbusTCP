@@ -49,6 +49,16 @@ The ``idna`` codec of the standard library follows IDNA 2003: for some names, it
 current IDNA 2008 (like ``'faß.de'``, encoded as ``'fass.de'``). For such names, use the ``idna`` package of PyPI
 (``idna.encode('faß.de').decode()`` gives ``'xn--fa-hia.de'``).
 
+A hostname with IPv4 and IPv6 addresses is reached with the first address that answers, in the order of the
+system. ``ip_version`` forces the IP version of the connection, like ``ping -4`` / ``ping -6`` (and the ``-4`` /
+``-6`` options of ``mbtcp-client``): ``4`` for IPv4 only, ``6`` for IPv6 only, ``None`` (default) for any. A host
+given as an IP address of the other version is refused (``ValueError``); a hostname without an address of that
+version is a name resolution error (``MB_RESOLVE_ERR``):
+
+.. code-block:: python
+
+    c = ModbusClient(host='plc.example.com', ip_version=6)     # IPv6 only, even if the name has IPv4 addresses
+
 ``unit_id`` is the address of the device behind a gateway (Modbus/RTU slave address). Most Modbus/TCP devices
 ignore it or expect ``1`` (the default) or ``255``.
 

@@ -108,6 +108,34 @@ class TestModbusClient(unittest.TestCase):
         with self.assertRaises(TypeError):
             c.unit_id = True
 
+    def test_ip_version(self) -> None:
+        """ip_version, like ping -4/-6: None (any), 4 or 6; an IP address of the other version is refused."""
+        self.assertIsNone(ModbusClient().ip_version)
+        self.assertEqual(ModbusClient('127.0.0.1', ip_version=4).ip_version, 4)
+        self.assertEqual(ModbusClient('::1', ip_version=6).ip_version, 6)
+        self.assertEqual(ModbusClient('fe80::1%eth0', ip_version=6).ip_version, 6)
+        # a hostname: any version (checked at the resolution)
+        self.assertEqual(ModbusClient('localhost', ip_version=6).ip_version, 6)
+        for value, error in ((5, ValueError), (0, ValueError), ('4', TypeError), (True, TypeError), (4.0, TypeError)):
+            with self.subTest(value=value), self.assertRaises(error):
+                ModbusClient(ip_version=value)  # type: ignore[arg-type]
+        for host, version in (('127.0.0.1', 6), ('::1', 4), ('::ffff:10.0.0.1', 4)):
+            with self.subTest(host=host, ip_version=version), self.assertRaises(ValueError) as cm:
+                ModbusClient(host, ip_version=version)
+            self.assertIn(f'ip_version={version}', str(cm.exception))
+        # the setter: validated, a change closes the connection; host and ip_version can be changed one after the
+        # other, a conflict is found at the connection (MB_RESOLVE_ERR, no request sent)
+        c = ModbusClient('127.0.0.1', port=1, timeout=0.5)
+        with self.assertRaises(ValueError):
+            c.ip_version = 5
+        c.ip_version = 6
+        with self.assertLogs('pyModbusTCP.client', 'DEBUG') as logs:
+            self.assertFalse(c.open())
+        self.assertEqual(c.last_error, MB_RESOLVE_ERR)
+        self.assertIn('host 127.0.0.1 is an IPv4 address, not IPv6 (ip_version=6)', logs.output[-1])
+        c.host = '::1'
+        self.assertEqual(c.host, '::1')
+
     def test_constructor_args(self) -> None:
         """The 6 first arguments can be positional (as in 0.3.x), the next ones are keyword-only."""
         c = ModbusClient('127.0.0.1', 5020, 2, 5.0, False, True)
@@ -119,7 +147,8 @@ class TestModbusClient(unittest.TestCase):
         self.assertEqual((c.connect_retries, c.connect_retry_delay, c.tcp_no_delay, c.broadcast_interval),
                          (3, 1.0, False, 0.5))
         self.assertTrue(repr(c).endswith('auto_open=True, auto_close=False, connect_retries=3, '
-                                         'connect_retry_delay=1, tcp_no_delay=False, broadcast_interval=0.5)'))
+                                         'connect_retry_delay=1, tcp_no_delay=False, broadcast_interval=0.5, '
+                                         'ip_version=None)'))
         # the old name is gone
         with self.assertRaises(TypeError):
             ModbusClient(no_delay=False)  # type: ignore[call-arg]

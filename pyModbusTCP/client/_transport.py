@@ -8,8 +8,8 @@ import struct
 import sys
 import time
 from binascii import hexlify
-from socket import AF_UNSPEC, IPPROTO_TCP, SOCK_STREAM, TCP_NODELAY
-from typing import TYPE_CHECKING
+from socket import AF_INET, AF_INET6, AF_UNSPEC, IPPROTO_TCP, SOCK_STREAM, TCP_NODELAY
+from typing import TYPE_CHECKING, Any
 
 from ..constants import (
     MB_CONNECT_ERR,
@@ -25,7 +25,7 @@ from ..constants import (
 )
 from ._common import logger
 from ._errors import ModbusExcept, NetworkError
-from ._validators import MAX_CONNECT_RETRY_DELAY
+from ._validators import MAX_CONNECT_RETRY_DELAY, host_ip_version
 
 # broadcast requests whose late reply is ignored (see _recv_pdu()): the last ones sent, for a limited time
 BROADCAST_IDS_MAX = 128
@@ -63,6 +63,11 @@ class ClientTransportMixin:
         def connect_retries(self) -> int: ...
         @property
         def connect_retry_delay(self) -> float: ...
+
+    if TYPE_CHECKING:
+        # (a block of its own: flake8 counts the properties of one block as branches)
+        @property
+        def ip_version(self) -> int | None: ...
 
     # set by ModbusClient (settings and connection state)
     _tcp_no_delay: bool
@@ -133,23 +138,39 @@ class ClientTransportMixin:
         base = min(self.connect_retry_delay * 2.0 ** min(attempt, 32), MAX_CONNECT_RETRY_DELAY)
         return base / 2 + random.uniform(0.0, base / 2)
 
-    def _open_once(self) -> None:
-        """Connect to modbus server (open TCP connection): one attempt."""
-        # open an already open socket -> reset it
-        if self._sock_open:
-            self.close()
-        # list available sockets on the target host/port
+    def _resolve(self) -> list[tuple[Any, ...]]:
+        """The addresses of the server (getaddrinfo()), of the IP version asked (ip_version).
+
+        :raises NetworkError: MB_RESOLVE_ERR, for a name that can't be resolved or a host of the other IP version
+        """
         # AF_xxx : AF_INET -> IPv4, AF_INET6 -> IPv6,
         #          AF_UNSPEC -> IPv6 (priority on some system) or 4
+        ip_version = self.ip_version
+        family = {4: AF_INET, 6: AF_INET6}.get(ip_version or 0, AF_UNSPEC)
+        # an IP address of the other version can never be reached: a clear reason (getaddrinfo() would give an
+        # obscure one, like "Address family for hostname not supported"), host and ip_version set one after the other
+        version = host_ip_version(self.host)
+        if ip_version is not None and version is not None and version != ip_version:
+            raise NetworkError(MB_RESOLVE_ERR, f'host {self.host} is an IPv{version} address, not IPv{ip_version} '
+                                               f'(ip_version={ip_version})')
         try:
-            addr_infos = socket.getaddrinfo(self.host, self.port, AF_UNSPEC, SOCK_STREAM)
+            return socket.getaddrinfo(self.host, self.port, family, SOCK_STREAM)
         except (socket.gaierror, UnicodeError) as e:
             # name resolution failure: MB_RESOLVE_ERR (no exception for the caller), told apart from a server that
             # can't be reached (MB_CONNECT_ERR): a wrong name or a DNS problem, not a network one
             # (UnicodeError: a name that the IDNA codec can't encode, like a label too long once encoded)
             # only a temporary DNS failure (EAI_AGAIN) is worth a retry, an unknown name stays unknown
             retryable = isinstance(e, socket.gaierror) and e.errno == socket.EAI_AGAIN
-            raise NetworkError(MB_RESOLVE_ERR, f'host name resolution error: {e}', retryable=retryable) from None
+            no_address = f' (no IPv{ip_version} address)' if ip_version is not None else ''
+            raise NetworkError(MB_RESOLVE_ERR, f'host name resolution error{no_address}: {e}',
+                               retryable=retryable) from None
+
+    def _open_once(self) -> None:
+        """Connect to modbus server (open TCP connection): one attempt."""
+        # open an already open socket -> reset it
+        if self._sock_open:
+            self.close()
+        addr_infos = self._resolve()
         # try each address in turn, keep the last failure reason for the error message
         last_err: OSError | None = None
         for af, sock_type, proto, _canon_name, sa in addr_infos:

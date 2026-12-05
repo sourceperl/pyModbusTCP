@@ -431,6 +431,14 @@ class TestClientServer(unittest.TestCase):
         # restore default configuration
         self.server.device_id = None
 
+    def test_ip_version_4(self) -> None:
+        """ip_version=4 (like ping -4): a hostname resolved in IPv4 only reaches an IPv4 server."""
+        client = ModbusClient(host='localhost', port=self.client.port, ip_version=4, timeout=2.0)
+        self.assertEqual(client.read_holding_registers(0), [0])
+        assert client._sock is not None
+        self.assertEqual(client._sock.family, socket.AF_INET)
+        client.close()
+
     def test_read_device_id_codes(self) -> None:
         """The constants are the codes of the spec, and the only ones accepted (ValueError naming the constants)."""
         codes = (READ_DEVICE_ID_BASIC, READ_DEVICE_ID_REGULAR, READ_DEVICE_ID_EXTENDED, READ_DEVICE_ID_SPECIFIC)

@@ -40,7 +40,7 @@ class ModbusClient(ClientFunctionsMixin, ClientTransportMixin):
     def __init__(self, host: str = 'localhost', port: int = MODBUS_PORT, unit_id: int = 1, timeout: float = 30.0,
                  auto_open: bool = True, auto_close: bool = False, *,
                  connect_retries: int = 0, connect_retry_delay: float = 0.5,
-                 tcp_no_delay: bool = True, broadcast_interval: float = 0.15):
+                 tcp_no_delay: bool = True, broadcast_interval: float = 0.15, ip_version: int | None = None):
         """Constructor.
 
         The arguments after auto_close are keyword-only (like ``ModbusClient('plc', connect_retries=3)``).
@@ -69,6 +69,10 @@ class ModbusClient(ClientFunctionsMixin, ClientTransportMixin):
         :param broadcast_interval: min interval in seconds between two broadcast requests (default 0.15, 0 for no
             limit): a broadcast sent sooner waits, a client never sends broadcasts faster than a serial line can take
         :type broadcast_interval: float
+        :param ip_version: the IP version of the connection, like ping -4/-6: None (default) for any (the addresses of
+            a hostname in the order of the system), 4 for IPv4 only, 6 for IPv6 only. A host given as an IP address
+            of the other version is refused (ValueError)
+        :type ip_version: int or None
         """
         # private
         # set _sock first: __del__() always needs it, even if a validation below fails
@@ -85,6 +89,8 @@ class ModbusClient(ClientFunctionsMixin, ClientTransportMixin):
         self._connect_retry_delay = _validators.validate_connect_retry_delay(connect_retry_delay)
         self._tcp_no_delay = _validators.validate_flag(tcp_no_delay, 'tcp_no_delay')
         self._broadcast_interval = _validators.validate_broadcast_interval(broadcast_interval)
+        self._ip_version = _validators.validate_ip_version(ip_version)
+        _validators.check_host_ip_version(self._host, self._ip_version)
         # time of the last broadcast request (time.perf_counter()), for broadcast_interval
         self._last_broadcast = -math.inf
         # internal variables
@@ -98,9 +104,10 @@ class ModbusClient(ClientFunctionsMixin, ClientTransportMixin):
 
     def __repr__(self) -> str:
         r_str = ('ModbusClient(host=\'%s\', port=%d, unit_id=%d, timeout=%.2f, auto_open=%s, auto_close=%s, '
-                 'connect_retries=%d, connect_retry_delay=%g, tcp_no_delay=%s, broadcast_interval=%g)')
+                 'connect_retries=%d, connect_retry_delay=%g, tcp_no_delay=%s, broadcast_interval=%g, ip_version=%s)')
         r_str %= (self.host, self.port, self.unit_id, self.timeout, self.auto_open, self.auto_close,
-                  self.connect_retries, self.connect_retry_delay, self.tcp_no_delay, self.broadcast_interval)
+                  self.connect_retries, self.connect_retry_delay, self.tcp_no_delay, self.broadcast_interval,
+                  self.ip_version)
         return r_str
 
     def __del__(self) -> None:
@@ -260,6 +267,23 @@ class ModbusClient(ClientFunctionsMixin, ClientTransportMixin):
         # apply it at once on an open connection (like for the other settings, no need to reconnect)
         if self._sock_open:
             self._set_sock_tcp_no_delay(value=self.tcp_no_delay)
+
+    @property
+    def ip_version(self) -> int | None:
+        """Get or set the IP version of the connection: None (any), 4 (IPv4 only) or 6 (IPv6 only).
+
+        A change closes the current connection, the next one uses the new version. A host of the other version is
+        checked at the connection (MB_RESOLVE_ERR): host and ip_version can be changed one after the other.
+        """
+        return self._ip_version
+
+    @ip_version.setter
+    def ip_version(self, value: int | None) -> None:
+        value = _validators.validate_ip_version(value)
+        value_change = self._ip_version != value
+        self._ip_version = value
+        if value_change:
+            self.close()
 
     def open(self) -> bool:
         """Connect to modbus server (open TCP connection).

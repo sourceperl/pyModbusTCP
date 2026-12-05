@@ -2,6 +2,7 @@
 
 import argparse
 import errno
+import ipaddress
 import logging
 import math
 import signal
@@ -183,6 +184,25 @@ def add_rs485_args(parser: argparse.ArgumentParser) -> None:
 
 DUAL_STACK_HELP = ('with -6, also accept the IPv4 clients (like -6 -H :: for every IPv4 and IPv6 interface); '
                    'default: an IPv6 server only accepts IPv6 clients, on every system')
+
+
+def add_ip_version_args(parser: argparse.ArgumentParser) -> None:
+    """-4/-6 of a tool that connects to a server, like ping: IPv4 or IPv6 only (default: any, the system order)."""
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument('-4', '--ipv4', dest='ip_version', action='store_const', const=4,
+                       help='connect with IPv4 only (default: any IP version of the host)')
+    group.add_argument('-6', '--ipv6', dest='ip_version', action='store_const', const=6,
+                       help='connect with IPv6 only (default: any IP version of the host)')
+
+
+def check_ip_version_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    """Refuse -4/-6 with a host given as an IP address of the other version (it can never be reached)."""
+    try:
+        ipaddress_version = ipaddress.ip_address(args.host.split('%')[0]).version
+    except ValueError:
+        return
+    if args.ip_version is not None and ipaddress_version != args.ip_version:
+        parser.error(f'-H {args.host} is an IPv{ipaddress_version} address: remove -{args.ip_version}')
 
 
 def check_listen_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:

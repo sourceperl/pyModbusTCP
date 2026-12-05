@@ -1,5 +1,6 @@
 """ pyModbusTCP client: checks of the ModbusClient settings and of the request arguments. """
 
+import ipaddress
 import math
 
 from ..utils import link_local_without_zone, valid_host
@@ -36,6 +37,31 @@ def validate_flag(value: object, name: str) -> bool:
     if not isinstance(value, bool):
         raise TypeError(f'{name} must be a bool')
     return value
+
+
+def validate_ip_version(value: object) -> int | None:
+    """The IP version of the connection: None (any, the order of the system), 4 (IPv4 only) or 6 (IPv6 only)."""
+    # bool is an int subclass: ip_version=True would be 1
+    if value is not None and (isinstance(value, bool) or not isinstance(value, int)):
+        raise TypeError('ip_version must be None, 4 or 6')
+    if value not in (None, 4, 6):
+        raise ValueError(f'ip_version must be None (any), 4 or 6, not {value!r}')
+    return value
+
+
+def host_ip_version(host: str) -> int | None:
+    """The IP version of a host given as an IP address (4 or 6, a zone id allowed), None for a hostname."""
+    try:
+        return ipaddress.ip_address(host.split('%')[0]).version
+    except ValueError:
+        return None
+
+
+def check_host_ip_version(host: str, ip_version: int | None) -> None:
+    """Refuse an IP address of the other version than ip_version (ValueError): it can never be reached."""
+    version = host_ip_version(host)
+    if ip_version is not None and version is not None and version != ip_version:
+        raise ValueError(f'host {host!r} is an IPv{version} address, ip_version={ip_version} can\'t reach it')
 
 
 def validate_host(value: object) -> str:

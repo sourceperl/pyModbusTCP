@@ -146,6 +146,9 @@ Revision history for pyModbusTCP
     - server: a space given by its text ('coils') to the store API (transactions, store.app, map(), size(),
       addresses(), SpaceAccess, ChangeEvent.of()) raises TypeError with the right form (Space.COILS), at once: it
       raised KeyError or AttributeError, without telling why. A wrapper refuses it before its rule.
+    - client: ip_version (keyword-only, a property too), the IP version of the connection like ping -4/-6: None
+      (default, any), 4 (IPv4 only) or 6 (IPv6 only); a host of the other IP version is refused. New -4/-6 options
+      of mbtcp-client and mbtcp-rtu2tcp (connection to the server).
     - constants: READ_DEVICE_ID_BASIC, READ_DEVICE_ID_REGULAR, READ_DEVICE_ID_EXTENDED, READ_DEVICE_ID_SPECIFIC (and
       READ_DEVICE_ID_CODES), the Read Device ID codes of read_device_identification(read_code=...) instead of the
       numbers 1 to 4.

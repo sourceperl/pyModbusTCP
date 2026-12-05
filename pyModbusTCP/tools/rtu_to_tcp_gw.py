@@ -147,8 +147,10 @@ from ._common import (
     READ_ONLY_FUNCTIONS,
     SERIAL_MISSING_MSG,
     FunctionFilter,
+    add_ip_version_args,
     add_rs485_args,
     add_version_arg,
+    check_ip_version_args,
     check_rs485_args,
     function_filter,
     positive_float,
@@ -546,6 +548,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument('-H', '--host', type=str, default='localhost', help='server host (default: localhost)')
     parser.add_argument('-p', '--port', type=tcp_port, default=MODBUS_PORT,
                         help=f'server TCP port (default: {MODBUS_PORT})')
+    add_ip_version_args(parser)
     parser.add_argument('-u', '--unit-id', type=unit_id, default=1, help='server unit id, 0 to 255 (default: 1)')
     parser.add_argument('-t', '--timeout', type=positive_float, default=1.0,
                         help='server timeout delay in s (default: 1.0)')
@@ -554,6 +557,7 @@ def main(argv: list[str] | None = None) -> int:
     add_version_arg(parser)
     args = parser.parse_args(argv)
     check_rs485_args(parser, args)
+    check_ip_version_args(parser, args)
 
     # init logging
     logging.basicConfig(level=logging.DEBUG if args.debug else logging.INFO,
@@ -577,7 +581,8 @@ def main(argv: list[str] | None = None) -> int:
         # start modbus client as request relay
         logger.info('Connect to modbus server at %s:%d, unit id %d (timeout = %.2fs)',
                     args.host, args.port, args.unit_id, args.timeout)
-        mbus_cli = ModbusClient(host=args.host, port=args.port, unit_id=args.unit_id, timeout=args.timeout)
+        mbus_cli = ModbusClient(host=args.host, port=args.port, unit_id=args.unit_id, timeout=args.timeout,
+                                ip_version=args.ip_version)
 
         # init specialized serial worker
         serial_worker = RtuToTcpWorker(port=serial_port, mbus_cli=mbus_cli, slave_address=args.address,

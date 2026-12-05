@@ -222,6 +222,37 @@ def test_client_errors(server: tuple[ModbusServer, int], capsys: pytest.CaptureF
     assert status == 1 and 'connect error' in err
 
 
+def test_client_ip_version(server: tuple[ModbusServer, int], capsys: pytest.CaptureFixture[str]) -> None:
+    """-4/-6 like ping: the IP version of the connection; refused with an IP address of the other version."""
+    _, port = server
+    # -4 with a hostname: resolved in IPv4 only, reaches the IPv4 server
+    status, out, _ = run_client(capsys, ['-4', '-H', 'localhost', '-p', str(port), 'read-holding', '0', '-f', 'plain'])
+    assert (status, out) == (0, '0 0\n')
+    # an IP address of the other version, or both options: a clear message, exit status 2 (no connection)
+    for args, message in ((['-4', '-H', '::1'], '-H ::1 is an IPv6 address: remove -4'),
+                          (['-6', '-H', '127.0.0.1'], '-H 127.0.0.1 is an IPv4 address: remove -6'),
+                          (['-4', '-6'], 'not allowed with argument')):
+        status, _, err = run_client(capsys, args + ['-p', str(port), 'read-holding', '0'])
+        assert status == 2 and message in err, (args, err)
+
+
+@pytest.mark.parametrize('args, expected', [([], None), (['-4'], 4), (['--ipv6'], 6)])
+def test_client_ip_version_reaches_the_client(args: list[str], expected: int | None,
+                                              monkeypatch: pytest.MonkeyPatch,
+                                              capsys: pytest.CaptureFixture[str]) -> None:
+    """The option reaches ModbusClient(ip_version=...)."""
+    seen: list[int | None] = []
+
+    class RecordedClient(ModbusClient):
+        def __init__(self, *a: Any, **kw: Any) -> None:
+            seen.append(kw.get('ip_version'))
+            super().__init__(*a, **kw)
+
+    monkeypatch.setattr(cli_tool, 'ModbusClient', RecordedClient)
+    run_client(capsys, args + ['-H', 'localhost', '-p', str(free_port()), '-t', '0.5', 'read-coils', '0'])
+    assert seen == [expected]
+
+
 def test_client_output_formats(server: tuple[ModbusServer, int], capsys: pytest.CaptureFixture[str]) -> None:
     import json
     srv, port = server
@@ -2030,7 +2061,8 @@ def test_rtu_scan_frame_bounded() -> None:
     assert len(scanner.read_frame(0.1, 0.01)) == MAX_RTU_FRAME
 
 
-@pytest.mark.parametrize('args', [['--functions', '1,3', '--read-only'], ['--functions', '0x80']])
+@pytest.mark.parametrize('args', [['--functions', '1,3', '--read-only'], ['--functions', '0x80'],
+                                  ['-4', '-H', '::1'], ['-6', '-H', '127.0.0.1'], ['-4', '-6']])
 def test_rtu2tcp_invalid_filter_args(args: list[str], capsys: pytest.CaptureFixture[str]) -> None:
     pytest.importorskip('serial')
     from pyModbusTCP.tools import rtu_to_tcp_gw
