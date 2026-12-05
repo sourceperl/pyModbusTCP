@@ -55,9 +55,10 @@ def check_host_ip_version(host: str, ipv6: bool) -> None:
         ip = ipaddress.ip_address(host.partition('%')[0])
     except ValueError:
         return
-    if ip.version == 6 and not ipv6 and ip.ipv4_mapped is None:
+    # isinstance(), not ip.version: the type checkers narrow the type by isinstance() only
+    if isinstance(ip, ipaddress.IPv6Address) and not ipv6 and ip.ipv4_mapped is None:
         raise ValueError(f'host {host!r} is an IPv6 address: it needs ipv6=True')
-    if ip.version == 4 and ipv6:
+    if isinstance(ip, ipaddress.IPv4Address) and ipv6:
         hint = '\'::\' to listen on every IPv6 interface' if ip.is_unspecified else 'an IPv6 address'
         raise ValueError(f'host {host!r} is an IPv4 address: ipv6=True needs {hint} (or ipv6=False for this host)')
 
