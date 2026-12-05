@@ -650,6 +650,8 @@ class LowBaudrateSerial(SilentSerial):
         super().__init__()
         self._written = 0
         self._left = 0
+        # time of the next byte of the frame (time.perf_counter())
+        self._next_byte = 0.0
 
     def write(self, data: bytes) -> int:
         self._written = len(data)
@@ -661,12 +663,20 @@ class LowBaudrateSerial(SilentSerial):
 
     def read(self, size: int = 1) -> bytes:
         if self._left > 0:
+            # the sender has its own clock: a byte every char_time from the first one. A sleep that overshoots (a busy
+            # CI runner, the timer coalescing of macOS) delays the reader, never the next bytes: they are already
+            # waiting, like on a real port (see TrickleSerial). A sleep of char_time at each read would add every
+            # overshoot to the frame: 255 of them exceeded max_exchange_time() on a macOS runner (0x0A instead of 0x0B)
+            wait = self._next_byte - time.perf_counter()
+            if wait > 0:
+                time.sleep(wait)
+            self._next_byte += self.char_time
             self._left -= 1
-            time.sleep(self.char_time)
             return b'\x55'
         if self.timeout > 0.02:
             # wait of the first byte of a frame: it comes at the end of the timeout
             time.sleep(self.timeout - 0.01)
+            self._next_byte = time.perf_counter() + self.char_time
             self._left = 255
             return b'\x55'
         time.sleep(self.timeout)
