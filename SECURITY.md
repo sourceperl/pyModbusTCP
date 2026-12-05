@@ -254,6 +254,11 @@ the connections of the previous one are fully closed by the system.
   bytes after its fields: it's never executed (it is not the request of the client: a bug, a frame cut or merged by
   a gateway; and a gateway that relays it to a serial line would write these bytes in the same RTU frame). A handler
   of the application (or the fallback) gets the whole PDU: it checks its size itself (see the server guide).
+- A transaction holds the lock of the whole data store: a mapped function or a check of the application that blocks
+  (a device that doesn't answer) makes every request of every client wait. Keep them fast (see the server guide):
+  a transaction that holds the lock 1 s or more is logged (`MemoryStore.slow_transaction`), and
+  `MemoryStore.lock_timeout` (no limit by default) answers exception 0x06 (slave device busy) to a request that
+  can't get the lock in time.
 - An unexpected exception raised by user code (function handler, fallback, store wrapper, mapped range) is
   logged and answered with a "slave device failure" exception, the session is kept. Every value written by the
   request is restored (the request runs in a transaction of the data store). An exception raised by a change

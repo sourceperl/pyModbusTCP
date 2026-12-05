@@ -207,8 +207,8 @@ reads them.
 Computed values
 ---------------
 
-A range of addresses can be computed at each access instead of being kept in memory (like a clock, or the values of
-a device read on demand):
+A range of addresses can be computed at each access instead of being kept in memory (like a clock, or a value kept up
+to date by the application):
 
 .. code-block:: python
 
@@ -222,9 +222,31 @@ a device read on demand):
 ``read(address, count, ctx)`` returns the values (``ctx`` is ``None`` for the application). Give a ``write(address,
 values, ctx)`` function for a writable range: without it, a write gets an "illegal data address" exception. If the
 transaction fails afterwards, the store restores the values in memory, not what the ``write`` function did. A mapped
-range can be beyond the size of its space: ``MemoryStore(0)`` is a store with mapped ranges only. The functions run in
-the transaction: keep them fast. A function that returns a wrong number of values, or an invalid value, gives a "slave
-device failure" to the client (and an error in the log).
+range can be beyond the size of its space: ``MemoryStore(0)`` is a store with mapped ranges only. A function that
+returns a wrong number of values, or an invalid value, gives a "slave device failure" to the client (and an error in
+the log).
+
+The functions run in the transaction, with the lock of the whole store: every other request, of every client, waits
+for them. Keep them fast, never wait for a device, a file or the network in them: a device that doesn't answer would
+make the whole server mute. Read such a device in a thread of the application, and only return its last value:
+
+.. code-block:: python
+
+    last = {'temperature': 0}
+
+    def poll_device() -> None:
+        while True:
+            last['temperature'] = read_device_temperature()   # slow, can block: out of the store
+            time.sleep(1.0)
+
+    threading.Thread(target=poll_device, daemon=True).start()
+    store.map(Space.INPUT_REGISTERS, 200, 1, read=lambda address, count, ctx: [last['temperature']])
+
+A transaction that holds the lock 1 s or more is logged (``MemoryStore.slow_transaction``). ``MemoryStore.lock_timeout``
+bounds the wait of a client request for the lock: a request that can't get it in time gets exception 0x06 (slave
+device busy) at once, logged, and the server keeps answering the other requests as soon as the lock is free (default
+``None``: no limit). The application (``store.app``) always waits. The same holds for the check functions of
+``Guard`` and ``AccessControl``, which also run in the transaction.
 
 A ``write`` function runs in the transaction of the request, and the store accesses it does join this transaction:
 it can compute a result that the same request reads back. With function 0x17, a client writes a command and reads its

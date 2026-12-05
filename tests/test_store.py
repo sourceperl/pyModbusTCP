@@ -32,6 +32,7 @@ from pyModbusTCP.server import (
     ReadOnly,
     Request,
     RequestContext,
+    SlaveDeviceBusy,
     SlaveDeviceFailure,
     Space,
     SpaceAccess,
@@ -354,6 +355,101 @@ class TestNotifications(unittest.TestCase):
         store.join_notifications()
         self.assertEqual(received, [(0, 1), (1, 2)])
         self.assertEqual(store.app.holding_registers.read(0), [2])
+
+
+class TestStoreLock(unittest.TestCase):
+    """A transaction holds the lock of the whole store: lock_timeout bounds the wait of a client request, a slow
+    transaction is logged (S-5: a mapped function that blocks made the whole server mute)."""
+
+    def hold_lock(self, store: MemoryStore,
+                  ctx: RequestContext | None = None) -> tuple[threading.Event, threading.Thread]:
+        """A transaction that holds the lock of the store until the event is set."""
+        taken, release = threading.Event(), threading.Event()
+
+        def run() -> None:
+            with store.transaction(ctx):
+                taken.set()
+                release.wait(10.0)
+
+        thread = threading.Thread(target=run, daemon=True)
+        thread.start()
+        self.assertTrue(taken.wait(5.0))
+        return release, thread
+
+    def test_no_limit_by_default(self) -> None:
+        store = MemoryStore(10)
+        self.assertIsNone(store.lock_timeout)
+        release, thread = self.hold_lock(store)
+        threading.Timer(0.2, release.set).start()
+        start = time.monotonic()
+        with store.transaction(client_ctx()) as tx:
+            tx.read(Space.COILS, 0)
+        self.assertGreaterEqual(time.monotonic() - start, 0.15)
+        thread.join(5.0)
+
+    def test_client_request_gets_busy(self) -> None:
+        store = MemoryStore(10)
+        store.lock_timeout = 0.1
+        release, thread = self.hold_lock(store, client_ctx('192.168.0.1'))
+        try:
+            start = time.monotonic()
+            with self.assertLogs('pyModbusTCP.server', 'WARNING') as logs, self.assertRaises(SlaveDeviceBusy), \
+                    store.transaction(client_ctx()):
+                self.fail('no transaction without the lock')  # pragma: no cover
+            self.assertLess(time.monotonic() - start, 2.0)
+            self.assertIn('Store busy: 1 request(s) refused (exception 0x06) after 0.1 s', logs.output[0])
+            self.assertIn('by a request of 192.168.0.1 (unit 1, function 0x03)', logs.output[0])
+            # the application always waits for the lock: done once the transaction ends
+            done = threading.Event()
+
+            def app_read() -> None:
+                store.app.read(Space.COILS, 0)
+                done.set()
+
+            threading.Thread(target=app_read, daemon=True).start()
+            self.assertFalse(done.wait(0.3))
+        finally:
+            release.set()
+            thread.join(5.0)
+        self.assertTrue(done.wait(5.0))
+        # the lock is free: a client request runs again
+        with store.transaction(client_ctx()) as tx:
+            self.assertEqual(tx.read(Space.COILS, 0), [False])
+
+    def test_slow_transaction_is_logged(self) -> None:
+        store = MemoryStore(10)
+        store.slow_transaction = 0.05
+
+        def slow(address: int, count: int, ctx: RequestContext | None) -> list[int]:
+            time.sleep(0.1)
+            return [0] * count
+
+        store.map(Space.INPUT_REGISTERS, 100, 1, slow)
+        ctx = client_ctx('192.168.0.1')
+        with self.assertLogs('pyModbusTCP.server', 'WARNING') as logs, store.transaction(ctx) as tx:
+            tx.read(Space.INPUT_REGISTERS, 100)
+        self.assertIn('Slow transaction: 1 transaction(s) held the lock of the store 0.05 s or more', logs.output[0])
+        self.assertIn('a request of 192.168.0.1 (unit 1, function 0x03)', logs.output[0])
+        # a fast one is not logged
+        with self.assertNoLogs('pyModbusTCP.server', 'WARNING'), store.transaction(client_ctx()) as tx:
+            tx.read(Space.COILS, 0)
+
+    def test_server_answers_busy(self) -> None:
+        """Through the server: a request that can't get the lock gets exception 0x06, the server stays responsive."""
+        store = MemoryStore(10)
+        store.lock_timeout = 0.2
+        server = ModbusServer(host='127.0.0.1', port=0, no_block=True, store=store)
+        _, port = server.start()
+        release, thread = self.hold_lock(store)
+        try:
+            with self.assertLogs('pyModbusTCP.server', 'WARNING'):
+                client = ModbusClient(host='127.0.0.1', port=port, timeout=5.0)
+                self.assertIsNone(client.read_holding_registers(0))
+                self.assertEqual(client.last_except, 0x06)
+        finally:
+            release.set()
+            thread.join(5.0)
+            server.stop()
 
 
 class TestMappedRanges(unittest.TestCase):

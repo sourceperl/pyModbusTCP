@@ -20,6 +20,7 @@ import logging
 import operator
 import queue
 import threading
+import time
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Generator, Iterable, Sequence
 from contextlib import AbstractContextManager, contextmanager
@@ -30,7 +31,7 @@ from typing import Any, NamedTuple
 from ..codec import ByteOrder, ByteOrder64, Codec, DataType, Number
 from ..utils import _to_bool_list, _to_int_list
 from ._common import LogThrottle, logger
-from .errors import IllegalDataAddress, SlaveDeviceFailure
+from .errors import IllegalDataAddress, SlaveDeviceBusy, SlaveDeviceFailure
 from .session import ClientInfo
 
 
@@ -240,6 +241,13 @@ class DataStore(ABC):
 
 # --- the in-memory store ---
 
+def _lock_holder(ctx: RequestContext | None) -> str:
+    """Who holds the lock of a MemoryStore, for its logs: a client request or the application."""
+    if ctx is None:
+        return 'the application'
+    return f'a request of {ctx.client.address} (unit {ctx.unit_id}, function 0x{ctx.function_code:02X})'
+
+
 @dataclass
 class _Mapping:
     """A range of addresses whose values are computed (see MemoryStore.map())."""
@@ -378,6 +386,16 @@ class MemoryStore(DataStore):
     #: event that doesn't fit is dropped and logged, like above; an event larger than this limit is only queued when
     #: nothing else waits
     notify_queue_values: int = 200_000
+    #: max time (s) that a client request waits for the lock of the store, None (default) to wait without limit. A
+    #: transaction holds the lock of the whole store (every space, every client): a mapped function or a check that
+    #: blocks (a device that doesn't answer) would make every request of every client wait with it, the server would
+    #: answer nothing. With a limit, a request that can't get the lock in time gets exception 0x06 (slave device busy)
+    #: at once, logged. The application (store.app) always waits. Only a limit: the transaction that blocks still holds
+    #: the lock, until its function returns
+    lock_timeout: float | None = None
+    #: a transaction that holds the lock of the store this time (s) or more is logged (a warning, one message per 10 s
+    #: at most): a mapped function or a check too slow, which delays every other request
+    slow_transaction: float = 1.0
 
     def __init__(self, size: int = 0x10000, *, coils: int | range | None = None,
                  discrete_inputs: int | range | None = None, holding_registers: int | range | None = None,
@@ -421,6 +439,12 @@ class MemoryStore(DataStore):
         self._dropped_log = LogThrottle(logger)
         # errors of the listeners (called on each write of a client): one message per 10 s at most
         self._listener_error_log = LogThrottle(logger, level=logging.ERROR)
+        # the time the lock was taken (time.monotonic()), by whom (see _lock_holder()), and the logs of the slow
+        # transactions and of the requests refused by lock_timeout
+        self._locked_at = 0.0
+        self._locked_by = ''
+        self._slow_log = LogThrottle(logger)
+        self._busy_log = LogThrottle(logger)
 
     def __repr__(self) -> str:
         # a space from 0 by its size, another one by its range of addresses (like the constructor arguments)
@@ -449,7 +473,8 @@ class MemoryStore(DataStore):
             return
         event: ChangeEvent | None = None
         sync_listeners: list[_ListenerEntry] = []
-        with self._lock:
+        self._acquire_lock(ctx)
+        try:
             tx = _MemoryTransaction(self, ctx)
             self._local.tx = tx
             try:
@@ -466,10 +491,39 @@ class MemoryStore(DataStore):
                 event = tx._committed_event()
                 if event is not None:
                     sync_listeners = self._notify_threaded(event)
+        finally:
+            self._release_lock()
         # the other listeners: in this thread, without the lock (they can use the store)
         if event is not None:
             for entry in sync_listeners:
                 _call_listener(entry.listener, event, self._listener_error_log)
+
+    def _acquire_lock(self, ctx: RequestContext | None) -> None:
+        """Take the lock of the store for a transaction: a client request waits lock_timeout at most.
+
+        :raises SlaveDeviceBusy: if a client request can't get the lock within lock_timeout
+        """
+        timeout = self.lock_timeout
+        if ctx is None or timeout is None:
+            self._lock.acquire()
+        elif not self._lock.acquire(timeout=max(timeout, 0.0)):
+            # read without the lock: the transaction that holds it can end meanwhile (only a log)
+            held, holder = time.monotonic() - self._locked_at, self._locked_by
+            self._busy_log.event('Store busy: %(count)d request(s) refused (exception 0x06) after %(timeout)g s '
+                                 '(lock_timeout), the lock held for %(held).1f s by %(holder)s: a mapped function or '
+                                 'a check that blocks?', timeout=timeout, held=held, holder=holder)
+            raise SlaveDeviceBusy()
+        self._locked_at = time.monotonic()
+        self._locked_by = _lock_holder(ctx)
+
+    def _release_lock(self) -> None:
+        """Release the lock of the store, log a transaction that held it slow_transaction or more."""
+        held, holder = time.monotonic() - self._locked_at, self._locked_by
+        self._lock.release()
+        if held >= self.slow_transaction:
+            self._slow_log.event('Slow transaction: %(count)d transaction(s) held the lock of the store %(slow)g s or '
+                                 'more (last: %(held).1f s, %(holder)s), every other request waited: a mapped function '
+                                 'or a check too slow?', slow=self.slow_transaction, held=held, holder=holder)
 
     def _segments(self, space: Space, address: int, count: int) -> list[tuple[_Mapping | None, int, int]]:
         """Split a range in memory and mapped parts: [(mapping or None, address, count), ...].
