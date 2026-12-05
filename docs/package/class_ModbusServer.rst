@@ -70,6 +70,10 @@ Application access
 Access rules
 ------------
 
+.. autoclass:: Access
+   :members:
+   :undoc-members:
+
 .. autoclass:: StoreWrapper
    :members: check
 

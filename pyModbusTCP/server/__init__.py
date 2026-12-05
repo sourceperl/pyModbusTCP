@@ -44,11 +44,11 @@ from .store import (
     Transaction,
     WrittenRange,
 )
-from .wrappers import AccessControl, Guard, ReadOnly, StoreWrapper
+from .wrappers import Access, AccessControl, Guard, ReadOnly, StoreWrapper
 
-__all__ = ['STANDARD_FUNCTIONS', 'AccessControl', 'AppAccess', 'Change', 'ChangeEvent', 'ClientInfo', 'DataStore',
-           'DeviceIdentification', 'FunctionHandler', 'GatewayPathUnavailable', 'GatewayTargetFailed', 'Guard',
-           'IllegalDataAddress', 'IllegalDataValue', 'IllegalFunction', 'MemoryStore', 'ModbusException',
+__all__ = ['STANDARD_FUNCTIONS', 'Access', 'AccessControl', 'AppAccess', 'Change', 'ChangeEvent', 'ClientInfo',
+           'DataStore', 'DeviceIdentification', 'FunctionHandler', 'GatewayPathUnavailable', 'GatewayTargetFailed',
+           'Guard', 'IllegalDataAddress', 'IllegalDataValue', 'IllegalFunction', 'MemoryStore', 'ModbusException',
            'ModbusServer', 'ReadOnly', 'RegistersAccess', 'Request', 'RequestContext', 'SlaveDeviceBusy',
            'SlaveDeviceFailure', 'Space', 'SpaceAccess', 'StoreWrapper', 'Transaction', 'WrittenRange', 'logger']
 

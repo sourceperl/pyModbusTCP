@@ -12,15 +12,29 @@ from __future__ import annotations
 
 from collections.abc import Callable, Generator, Iterable
 from contextlib import contextmanager
-from typing import Any, Literal
+from enum import Enum
+from typing import Any
 
 from . import _validators
 from ._common import client_ip
 from .errors import IllegalDataAddress, IllegalFunction
 from .store import AppAccess, DataStore, Listener, RequestContext, Space, Transaction
 
-# the kind of access checked by a wrapper
-Access = Literal['read', 'write']
+
+class Access(str, Enum):
+    """The kind of an access of a client, given to the check of a wrapper (StoreWrapper.check(), the Guard function).
+
+    Test it like a Space: ``access is Access.WRITE``. A str too, equal to its value: the rules written with the text
+    (``access == 'read'``) still work, but a typo there is never found (``access == 'wirte'`` is always False), while
+    ``Access.WIRTE`` is an AttributeError at once (and an error of the type checker).
+    """
+
+    READ = 'read'
+    WRITE = 'write'
+
+    def __str__(self) -> str:
+        # the value in the messages ('read'), on every Python version (a str mixin gives 'Access.READ' since 3.12)
+        return self.value
 
 
 class _CheckedTransaction(Transaction):
@@ -35,12 +49,12 @@ class _CheckedTransaction(Transaction):
         self._tx = tx
 
     def read(self, space: Space, address: int, count: int = 1) -> list[Any]:
-        self._wrapper.check(self._ctx, 'read', space, address, count)
+        self._wrapper.check(self._ctx, Access.READ, space, address, count)
         return self._tx.read(space, address, count)
 
     def write(self, space: Space, address: int, values: Iterable[Any]) -> None:
         values = list(values)
-        self._wrapper.check(self._ctx, 'write', space, address, len(values))
+        self._wrapper.check(self._ctx, Access.WRITE, space, address, len(values))
         self._tx.write(space, address, values)
 
 
@@ -92,7 +106,8 @@ class ReadOnly(StoreWrapper):
         self.spaces = frozenset(Space) if spaces is None else frozenset(spaces)
 
     def check(self, ctx: RequestContext, access: Access, space: Space, address: int, count: int) -> None:
-        if access == 'write' and space in self.spaces:
+        # == and not "is": a direct call of check() with the text ('write') is still right
+        if access == Access.WRITE and space in self.spaces:
             raise IllegalFunction(f'{space.value} are read-only')
 
 
@@ -116,7 +131,8 @@ class AccessControl(StoreWrapper):
         self._write_networks = _validators.validate_allowed_hosts(write_hosts, 'write_hosts')
 
     def check(self, ctx: RequestContext, access: Access, space: Space, address: int, count: int) -> None:
-        networks = self._read_networks if access == 'read' else self._write_networks
+        # == and not "is": a direct call of check() with the text ('read') is still right
+        networks = self._read_networks if access == Access.READ else self._write_networks
         if networks is None:
             return
         ip = client_ip((ctx.client.address, ctx.client.port))
@@ -127,8 +143,8 @@ class AccessControl(StoreWrapper):
 class Guard(StoreWrapper):
     """Check each client access with a function: check(ctx, access, space, address, count).
 
-    The function returns True to allow the access, False to refuse it ("illegal data address" exception), or raises a
-    ModbusException for another exception code.
+    access is an Access (Access.READ or Access.WRITE), space a Space. The function returns True to allow the access,
+    False to refuse it ("illegal data address" exception), or raises a ModbusException for another exception code.
     """
 
     def __init__(self, store: DataStore, check: Callable[[RequestContext, Access, Space, int, int], bool]) -> None:

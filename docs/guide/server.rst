@@ -238,7 +238,7 @@ A wrapper is a store stacked on another one, that checks each access of a client
 
 .. code-block:: python
 
-    from pyModbusTCP.server import AccessControl, Guard, MemoryStore, ReadOnly, Space
+    from pyModbusTCP.server import Access, AccessControl, Guard, MemoryStore, ReadOnly, Space
 
     store = MemoryStore()
     store = ReadOnly(store, spaces=[Space.COILS])                   # the clients can't write the coils
@@ -251,11 +251,16 @@ A wrapper is a store stacked on another one, that checks each access of a client
 - :class:`~pyModbusTCP.server.AccessControl`: the reads and the writes are allowed to some client addresses or
   networks only ("illegal function" exception). ``read_hosts`` and ``write_hosts`` follow the convention of every
   allow list: ``None`` for every client, ``[]`` for no client at all.
-- :class:`~pyModbusTCP.server.Guard`: a function ``check(ctx, access, space, address, count)`` returns ``True`` to
-  allow an access, ``False`` to refuse it ("illegal data address"), or raises a
+- :class:`~pyModbusTCP.server.Guard`: a function ``check(ctx, access, space, address, count)`` (``access`` is
+  :class:`~pyModbusTCP.server.Access` ``READ`` or ``WRITE``, ``space`` a :class:`~pyModbusTCP.server.Space`) returns
+  ``True`` to allow an access, ``False`` to refuse it ("illegal data address"), or raises a
   :class:`~pyModbusTCP.server.ModbusException` for another code. Any other result (like ``None``, a forgotten
   ``return``) refuses the access too ("illegal data address").
 - Derive :class:`~pyModbusTCP.server.StoreWrapper` and override its ``check()`` method for other rules.
+
+Test ``access`` like ``space``, with the enum: ``access is Access.WRITE``. ``Access`` is a ``str`` too
+(``Access.READ == 'read'``): a rule written with the text still works, but a typo there is never found
+(``access == 'wirte'`` is always ``False``, the rule never applies), while ``Access.WIRTE`` fails at once.
 
 A rule on the client tests ``ctx.client.ip`` (an ``ipaddress`` object, ``None`` if the address is not an IP address)
 rather than the text of ``ctx.client.address``: an address has several texts (``'2001:DB8:0::1'`` and
@@ -266,10 +271,12 @@ dual-stack server is an ``IPv4Address`` there, like for ``allowed_hosts`` and ``
 
     from ipaddress import ip_network
 
+    from pyModbusTCP.server import Access, Guard, MemoryStore
+
     SCADA = ip_network('192.168.1.0/28')
 
     def check(ctx, access, space, address, count):
-        return access == 'read' or ctx.client.ip in SCADA
+        return access is Access.READ or ctx.client.ip in SCADA
 
     store = Guard(MemoryStore(), check)
 

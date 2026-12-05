@@ -69,6 +69,7 @@ import time
 from ipaddress import ip_network
 
 from pyModbusTCP.server import (
+    Access,
     Guard,
     MemoryStore,
     ModbusServer,
@@ -94,7 +95,7 @@ def in_range(address: int, count: int, addresses: range) -> bool:
     return address in addresses and address + count - 1 in addresses
 
 
-def guard_check(ctx: RequestContext, access: str, space: Space, address: int, count: int) -> bool:
+def guard_check(ctx: RequestContext, access: Access, space: Space, address: int, count: int) -> bool:
     """
     Guard rule, called for each access of a client: True to allow it,
     False to refuse it (the server returns illegal data address, 0x02),
@@ -103,7 +104,7 @@ def guard_check(ctx: RequestContext, access: str, space: Space, address: int, co
     The rules are checked in order, the first one that matches decides.
     """
     # rule 1: every client reads everything (process image, set points, maintenance state)
-    if access == 'read':
+    if access is Access.READ:
         return True
     # from here, a write: the client as an ipaddress object (None if its address is not an IP address), an IPv4
     # client of a dual-stack server as an IPv4Address

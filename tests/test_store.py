@@ -18,6 +18,7 @@ from pyModbusTCP.constants import (
 )
 from pyModbusTCP.server import (
     STANDARD_FUNCTIONS,
+    Access,
     AccessControl,
     ChangeEvent,
     ClientInfo,
@@ -523,6 +524,59 @@ class TestWrappers(unittest.TestCase):
             self.assertEqual(cm.exception.code, 6)
         with self.assertRaises(TypeError):
             StoreWrapper('not a store')  # type: ignore[arg-type]
+
+    def test_access_enum(self) -> None:
+        """Access: an enum like Space, and a str equal to its value (the rules written with the text still work)."""
+        self.assertEqual([a.value for a in Access], ['read', 'write'])
+        self.assertIsInstance(Access.READ, str)
+        # (mypy --strict-equality flags these comparisons: with access typed Access, a rule tests the enum)
+        self.assertTrue(Access.READ == 'read' and Access.WRITE == 'write')  # type: ignore[comparison-overlap]
+        self.assertNotEqual(Access.READ, 'write')
+        self.assertEqual(Access('write'), Access.WRITE)
+        self.assertEqual({'read': 1}[Access.READ], 1)
+        # the value in the messages, on every Python version (% for the logging module)
+        self.assertEqual((str(Access.READ), f'{Access.WRITE}'), ('read', 'write'))
+        self.assertEqual('%s' % Access.WRITE, 'write')  # noqa: UP031
+        # a typo is an error at once (a typo in a str comparison is always False: the rule never applies)
+        with self.assertRaises(AttributeError):
+            Access.WIRTE  # type: ignore[attr-defined]  # noqa: B018
+        with self.assertRaises(ValueError):
+            Access('wirte')
+
+    def test_guard_gets_access_enum(self) -> None:
+        """The check function gets an Access (READ for a read, WRITE for a write), and the old text rules still work."""
+        seen: list[Any] = []
+
+        def check(ctx: RequestContext, access: Access, space: Space, address: int, count: int) -> bool:
+            seen.append(access)
+            return access is Access.READ
+
+        def text_rule(ctx: RequestContext, access: str, space: Space, address: int, count: int) -> bool:
+            return access == 'read'
+
+        for rule in (check, text_rule):
+            with self.subTest(rule=rule.__name__):
+                store = Guard(MemoryStore(16), rule)
+                with store.transaction(client_ctx()) as tx:
+                    self.assertEqual(tx.read(H, 0), [0])
+                    with self.assertRaises(IllegalDataAddress) as cm:
+                        tx.write(H, 0, [1])
+                # the message of the refusal gives the text of the access
+                self.assertIn('write of holding_registers @0 refused', str(cm.exception))
+        self.assertEqual(seen, [Access.READ, Access.WRITE])
+        self.assertTrue(all(type(a) is Access for a in seen))
+
+    def test_direct_check_with_text(self) -> None:
+        """A direct call of check() with the text ('read', 'write') is still right (a subclass, a test)."""
+        ctx = client_ctx('10.1.2.3')
+        store = AccessControl(MemoryStore(16), read_hosts=None, write_hosts=['127.0.0.1'])
+        store.check(ctx, 'read', H, 0, 1)  # type: ignore[arg-type]
+        with self.assertRaises(IllegalFunction):
+            store.check(ctx, 'write', H, 0, 1)  # type: ignore[arg-type]
+        read_only = ReadOnly(MemoryStore(16), spaces=[H])
+        read_only.check(ctx, 'read', H, 0, 1)  # type: ignore[arg-type]
+        with self.assertRaises(IllegalFunction):
+            read_only.check(ctx, 'write', H, 0, 1)  # type: ignore[arg-type]
 
     def test_guard_fails_closed(self) -> None:
         """Only True allows an access: a check that returns None (a forgotten return), 0, 1 or a string refuses it
