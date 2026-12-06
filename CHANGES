@@ -181,6 +181,11 @@ Revision history for pyModbusTCP
     - tools/check_updates.sh, tools/update_constraints.sh: PyPI only (no configuration file of pip, PIP_CONFIG_FILE
       set to os.devnull, no index variable, uv --no-config): an index of the configuration (piwheels in the
       /etc/pip.conf of Raspberry Pi OS) has no upload time for --uploaded-prior-to.
+    - requirements/dev.txt: pip-audit on Python 3.11 and later only (like flake8): on 3.10, its dependency filelock
+      (through CacheControl) has no fixed release left for its known vulnerabilities (filelock 4.2.1 and later need
+      3.11), the version 4.1.0 pinned for 3.10 raised a Dependabot security alert. tools/code_audit.sh skips
+      pip-audit on 3.10, and its pip-audit now also checks every pin of requirements/ (constraints.txt included) and
+      docs/requirements.txt, for every Python release and system, not only the packages of the venv.
     - tools/build_docs.sh: OUT_DIR (removed before the build) must be new, empty or an output of the script (its
       marker file .pymodbustcp-docs, or the .buildinfo of Sphinx), never the project or one of its parents: -o docs,
       -o . or -o ~ by mistake are refused before any step, instead of rm -rf.
