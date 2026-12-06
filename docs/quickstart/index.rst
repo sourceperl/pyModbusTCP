@@ -117,7 +117,7 @@ The library comes with a server and a client for the command line. In a first te
 
 .. code-block:: bash
 
-    python -m pyModbusTCP.tools server --log-changes
+    python -m pyModbusTCP.tools server -p 5020 --log-changes
 
 In a second one:
 

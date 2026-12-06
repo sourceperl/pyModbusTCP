@@ -176,7 +176,7 @@ Find the settings of a slave with mbtcp-rtu-scan
 ------------------------------------------------
 
 For a slave whose settings are unknown, ``mbtcp-rtu-scan`` is a Modbus/RTU master that sends a read request (holding
-register 0, ``-f`` for coils, discrete inputs or input registers) with each baud rate and serial format, to each slave
+register 0, ``-F`` for coils, discrete inputs or input registers) with each baud rate and serial format, to each slave
 address in ascending order (1 to 247). Any valid answer gives the settings, an exception included (a slave without
 holding register 0 answers "illegal data address"); the tool prints them with the ``mbtcp-tcp2rtu`` and
 ``mbtcp-client --serial`` commands that use them. The slaves of a bus share the serial settings: ``--all`` then reads every address with these settings, to list
