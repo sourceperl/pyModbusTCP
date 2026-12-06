@@ -8,7 +8,9 @@ repository.
 
     The examples are written for the version of pyModbusTCP of this documentation: they may not work with an older
     release. Most servers listen on port 502 by default: on Unix systems, run them with ``--port 5020`` (or see
-    :doc:`../guide/tools` to listen on port 502 without root).
+    :doc:`../guide/tools` to listen on port 502 without root). Their options, like ``mbtcp-server``: ``-H/--host``,
+    ``-p/--port``, ``-6/--ipv6`` for IPv6 (``-6 -H ::1``) and ``--dual-stack`` for the IPv4 clients too
+    (``-6 -H :: --dual-stack``).
 
 Client
 ------

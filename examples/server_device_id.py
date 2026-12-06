@@ -68,8 +68,17 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description='Modbus/TCP server with a device identification')
     parser.add_argument('-H', '--host', type=str, default='localhost', help='Host (default: localhost)')
     parser.add_argument('-p', '--port', type=int, default=502, help='TCP port (default: 502)')
+    parser.add_argument('-6', '--ipv6', action='store_true', help='use IPv6 (like -6 -H ::1)')
+    parser.add_argument('--dual-stack', action='store_true',
+                        help='with -6 --host ::, also accept the IPv4 clients')
     parser.add_argument('-d', '--debug', action='store_true', help='set debug mode')
     args = parser.parse_args()
+    if args.dual_stack and not args.ipv6:
+        parser.error('--dual-stack needs -6 (an IPv4 socket only takes IPv4 clients)')
+    if args.dual_stack and args.host != '::':
+        parser.error(f'--dual-stack needs --host :: (on {args.host}, no IPv4 client can reach the server)')
+    if ':' in args.host and not args.ipv6:
+        parser.error(f'--host {args.host} is an IPv6 address: add -6')
     # logging setup
     logging.basicConfig(level=logging.INFO)
     if args.debug:
@@ -77,7 +86,12 @@ if __name__ == '__main__':
 
     # init modbus server and start it
     device_id = build_device_id()
-    server = ModbusServer(host=args.host, port=args.port, device_id=device_id)
+    try:
+        server = ModbusServer(host=args.host, port=args.port, ipv6=args.ipv6, dual_stack=args.dual_stack,
+                              device_id=device_id)
+    except ValueError as e:
+        # the other mistakes of the options, like -6 with an IPv4 --host
+        parser.error(str(e))
     # the objects can also be changed while the server runs (from another thread, DeviceIdentification is
     # thread-safe), like: device_id.user_application_name = b'new name' or device_id[0x82] = b'value'
     try:

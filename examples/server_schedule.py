@@ -68,10 +68,23 @@ def alive_word_job() -> None:
 parser = argparse.ArgumentParser()
 parser.add_argument('-H', '--host', type=str, default='localhost', help='Host (default: localhost)')
 parser.add_argument('-p', '--port', type=int, default=502, help='TCP port (default: 502)')
+parser.add_argument('-6', '--ipv6', action='store_true', help='use IPv6 (like -6 -H ::1)')
+parser.add_argument('--dual-stack', action='store_true',
+                    help='with -6 --host ::, also accept the IPv4 clients')
 args = parser.parse_args()
+if args.dual_stack and not args.ipv6:
+    parser.error('--dual-stack needs -6 (an IPv4 socket only takes IPv4 clients)')
+if args.dual_stack and args.host != '::':
+    parser.error(f'--dual-stack needs --host :: (on {args.host}, no IPv4 client can reach the server)')
+if ':' in args.host and not args.ipv6:
+    parser.error(f'--host {args.host} is an IPv6 address: add -6')
 logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s')
 # init modbus server (its data store is kept while it is stopped)
-server = ModbusServer(host=args.host, port=args.port, no_block=True)
+try:
+    server = ModbusServer(host=args.host, port=args.port, ipv6=args.ipv6, dual_stack=args.dual_stack, no_block=True)
+except ValueError as e:
+    # the other mistakes of the options, like -6 with an IPv4 --host
+    parser.error(str(e))
 # main loop: check the schedule every second, update the life word at @0 every ALIVE_WORD_PERIOD seconds
 next_alive_word = time.monotonic()
 try:

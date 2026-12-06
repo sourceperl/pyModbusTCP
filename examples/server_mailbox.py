@@ -77,14 +77,28 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('-H', '--host', default='localhost', help='Host (default: localhost)')
     parser.add_argument('-p', '--port', type=int, default=0, help='TCP port (default: 0, a free port)')
+    parser.add_argument('-6', '--ipv6', action='store_true', help='use IPv6 (like -6 -H ::1)')
+    parser.add_argument('--dual-stack', action='store_true',
+                        help='with -6 --host ::, also accept the IPv4 clients')
     parser.add_argument('-d', '--debug', action='store_true', help='set debug mode')
     parser.add_argument('--demo', action='store_true', help='run a demo client against the server, then stop')
     args = parser.parse_args()
+    if args.dual_stack and not args.ipv6:
+        parser.error('--dual-stack needs -6 (an IPv4 socket only takes IPv4 clients)')
+    if args.dual_stack and args.host != '::':
+        parser.error(f'--dual-stack needs --host :: (on {args.host}, no IPv4 client can reach the server)')
+    if ':' in args.host and not args.ipv6:
+        parser.error(f'--host {args.host} is an IPv6 address: add -6')
 
     # init logging
     logging.basicConfig(level=logging.DEBUG if args.debug else logging.WARNING)
 
-    server = ModbusServer(host=args.host, port=args.port, store=store, no_block=True)
+    try:
+        server = ModbusServer(host=args.host, port=args.port, ipv6=args.ipv6, dual_stack=args.dual_stack,
+                              store=store, no_block=True)
+    except ValueError as e:
+        # the other mistakes of the options, like -6 with an IPv4 --host
+        parser.error(str(e))
     try:
         host, port = server.start()
         print(f'server on {host}:{port}')

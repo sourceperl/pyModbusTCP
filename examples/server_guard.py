@@ -146,8 +146,12 @@ if __name__ == '__main__':
         parser.error(f'--host {args.host} is an IPv6 address: add -6')
 
     # init modbus server with the guarded store and start it (no block: the measurements are updated below)
-    server = ModbusServer(host=args.host, port=args.port, ipv6=args.ipv6, dual_stack=args.dual_stack,
-                          store=Guard(memory, guard_check), no_block=True)
+    try:
+        server = ModbusServer(host=args.host, port=args.port, ipv6=args.ipv6, dual_stack=args.dual_stack,
+                              store=Guard(memory, guard_check), no_block=True)
+    except ValueError as e:
+        # the other mistakes of the options, like -6 with an IPv4 --host
+        parser.error(str(e))
     server.start()
     try:
         # the application updates its measurements every second (a sine, from 0 to 1000)
