@@ -2139,6 +2139,65 @@ def run_rtu_scan(capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyP
     return status, capsys.readouterr().out, port
 
 
+class OtherSlaveFirst(SlavesSerial):
+    """A frame of another slave (a late response, another master) comes first, then a silence, then the response."""
+
+    other: bytearray | None = None
+
+    def write(self, data: bytes) -> int:
+        self.other = bytearray(rtu_frame(9, bytes([3, 2, 0, 0])))
+        return super().write(data)
+
+    @property
+    def in_waiting(self) -> int:
+        return len(self.other) if self.other else len(self.buffer)
+
+    def read(self, size: int = 1) -> bytes:
+        if self.other is None:
+            return super().read(size)
+        data = bytes(self.other[:size])
+        del self.other[:size]
+        if not data:
+            # the silence after the frame of the other slave
+            self.other = None
+        return data
+
+
+@pytest.mark.parametrize('port, args, status, output', [
+    (SlavesSerial(), ['-u', '17', 'read-holding', '0'], 0, '0 1234'),
+    (SlavesSerial(echo=True), ['-u', '17', 'read-coils', '0'], 0, '0 1'),
+    (OtherSlaveFirst(), ['-u', '17', 'read-holding', '0'], 0, '0 1234'),
+    (SlavesSerial(), ['-u', '5', 'read-holding', '0'], 1, 'exception 0x02 (illegal data address)'),
+    (SlavesSerial(), ['-u', '9', 'read-holding', '0'], 1, 'recv timeout'),
+])
+def test_client_serial(port: SlavesSerial, args: list[str], status: int, output: str,
+                       capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    """mbtcp-client --serial: the requests of the commands as Modbus/RTU frames, the checks of the responses."""
+    pytest.importorskip('serial')
+    from pyModbusTCP.tools import _rtu_client
+    port.baudrate, port.parity = 19200, 'E'
+    monkeypatch.setattr(_rtu_client, 'Serial', lambda **_kwargs: port)
+    result = run_client(capsys, ['--serial', 'COM9', '-b', '19200', '--parity', 'E', '-t', '0.05'] + args
+                        + ['-f', 'plain'])
+    assert result[0] == status, result
+    assert output in result[1] + result[2]
+    assert port.requests[0][3][0] == int(args[1])
+    assert not port.is_open
+
+
+@pytest.mark.parametrize('args, error', [
+    (['--serial', 'COM9', '-H', 'plc'], '-H/--host can\'t be used with --serial'),
+    (['--serial', 'COM9', '-4'], '-4/-6 can\'t be used with --serial'),
+    (['--serial', 'COM9', '-u', '0'], 'slave address with --serial: 1 to 247'),
+    (['-b', '19200'], '-b/--baudrate needs --serial'),
+    (['--rs485'], '--rs485 needs --serial'),
+])
+def test_client_serial_invalid_args(args: list[str], error: str, capsys: pytest.CaptureFixture[str]) -> None:
+    status, _, err = run_client(capsys, args + ['read-holding', '0'])
+    assert status == 2
+    assert error in err
+
+
 def test_rtu_scan_frame_bounded() -> None:
     """S10 of the audit: a line that never goes silent can't hold the scan, a frame is MAX_RTU_FRAME bytes at most."""
     pytest.importorskip('serial')
@@ -2179,6 +2238,7 @@ def test_rtu_scan_finds_slaves(capsys: pytest.CaptureFixture[str], monkeypatch: 
         'test: 9600 8N2, addresses 1-247', 'test: 19200 8N1, addresses 1-247', 'test: 19200 8E1, addresses 1-247']
     assert 'slave found at address 5 (19200 8E1), answer: exception 0x02 (illegal data address)' in lines
     assert '  mbtcp-tcp2rtu -b 19200 --parity E --stopbits 1 COM9' in lines
+    assert '  mbtcp-client --serial COM9 -b 19200 --parity E --stopbits 1 -u 5 read-holding 0' in lines
     assert lines[-1] == 'slave found at address 17, answer: holding register 0 = 1234'
     # the addresses in ascending order, the requests of the function 3 (holding register 0)
     assert [frame[0] for *_, frame in port.requests[:247]] == list(range(1, 248))
@@ -2386,6 +2446,15 @@ def test_gateway_without_pyserial(command: str) -> None:
             'from pyModbusTCP.tools import _entry; '
             'import pyModbusTCP.tools.client, pyModbusTCP.tools.server; '  # the other tools still work
             f'sys.exit(_entry.main([{command!r}, "--help"]))')
+    proc = subprocess.run([sys.executable, '-c', code], check=False, capture_output=True, text=True, timeout=30)
+    assert proc.returncode == 2, proc.stderr
+    assert 'pip install "pyModbusTCP[serial]"' in proc.stderr
+
+
+def test_client_serial_without_pyserial() -> None:
+    """Without pyserial, mbtcp-client --serial exits with status 2 and the way to install it."""
+    code = ('import sys; sys.modules["serial"] = None; from pyModbusTCP.tools import client; '
+            'sys.exit(client.main(["--serial", "COM9", "read-holding", "0"]))')
     proc = subprocess.run([sys.executable, '-c', code], check=False, capture_output=True, text=True, timeout=30)
     assert proc.returncode == 2, proc.stderr
     assert 'pip install "pyModbusTCP[serial]"' in proc.stderr

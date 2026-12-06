@@ -5,7 +5,7 @@ Command line tools built on [pyModbusTCP](https://github.com/sourceperl/pyModbus
 | Command          | Role                                                                       |
 |------------------|----------------------------------------------------------------------------|
 | `mbtcp-server`   | Modbus/TCP server (test a client, a SCADA, a gateway...)                   |
-| `mbtcp-client`   | Modbus/TCP client: read and write requests from the command line           |
+| `mbtcp-client`   | Modbus/TCP client (or Modbus/RTU with `--serial`): requests from the shell |
 | `mbtcp-tcp2rtu`  | gateway: Modbus/TCP clients -> Modbus/RTU slaves on a serial line          |
 | `mbtcp-rtu2tcp`  | gateway: a Modbus/RTU master on a serial line -> a Modbus/TCP server       |
 | `mbtcp-rtu-scan` | find the serial settings and the address of Modbus/RTU slaves              |
@@ -58,6 +58,9 @@ mbtcp-client -p 5020 read-holding 20 -n 2 -T float32 -B CDAB
 
 # TCP clients of the 192.168.1.0/24 network can read (only) the RTU slaves of /dev/ttyUSB0
 mbtcp-tcp2rtu -H 0.0.0.0 -A 192.168.1.0/24 --read-only -b 19200 --parity E /dev/ttyUSB0
+
+# read the Modbus/RTU slave 5 of /dev/ttyUSB0 directly (19200 bauds 8E1, no gateway)
+mbtcp-client --serial /dev/ttyUSB0 -b 19200 --parity E -u 5 read-holding 0 -n 4
 
 # an RTU master on /dev/ttyUSB0 reads the Modbus/TCP server 192.168.1.10 (the gateway is the RTU slave 30)
 mbtcp-rtu2tcp -a 30 -H 192.168.1.10 /dev/ttyUSB0

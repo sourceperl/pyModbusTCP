@@ -8,7 +8,12 @@ import struct
 import sys
 import time
 
-from ._common import BROADCAST_ADDRESS, MAX_SLAVE_ADDRESS, SERIAL_MISSING_MSG
+from ._common import (
+    BROADCAST_ADDRESS,
+    MAX_SLAVE_ADDRESS,
+    MIN_EOF_DELAY,
+    SERIAL_MISSING_MSG,
+)
 
 try:
     from serial import PARITY_NONE, Serial, serialutil
@@ -52,10 +57,8 @@ MAX_RTU_FRAME = 256
 # min size of a RTU frame: slave address, function code, CRC16 (a request like "read exception status", 0x07); a
 # response has at least one more byte (data, or the code of an exception)
 MIN_RTU_FRAME = 4
-# lower bound for the end-of-frame delay: USB-serial adapters add latency
-# (e.g. FTDI latency timer), so the theoretical 3.5 char time is too short
-MIN_EOF_DELAY = 0.02
-# BROADCAST_ADDRESS (0) and MAX_SLAVE_ADDRESS (247): from _common (without pyserial, for the argparse types)
+# BROADCAST_ADDRESS (0), MAX_SLAVE_ADDRESS (247) and MIN_EOF_DELAY: from _common (without pyserial, for the argparse
+# types and the help of the options)
 __all__ = ['BROADCAST_ADDRESS', 'MAX_RTU_FRAME', 'MAX_SLAVE_ADDRESS', 'MIN_EOF_DELAY', 'MIN_RTU_FRAME',
            'RECONNECT_DELAY', 'SERIAL_IO_ERRORS', 'ModbusRTUFrame', 'SerialLink', 'hexdump', 'response_matches',
            't35']

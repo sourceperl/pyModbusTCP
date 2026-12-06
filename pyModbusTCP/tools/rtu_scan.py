@@ -13,9 +13,10 @@ function) with each baud rate and serial format, from the most common to the
 least common, to each slave address in ascending order (1 to 247). Any valid
 answer, an exception included (a slave without holding register 0 answers
 "illegal data address", one without the function "illegal function"), gives
-the settings of the slave, printed with the mbtcp-tcp2rtu command that uses
-them. The slaves of a bus share the serial settings: --all then reads every
-address with these settings, to list the other slaves.
+the settings of the slave, printed with the mbtcp-tcp2rtu and mbtcp-client
+--serial commands that use them. The slaves of a bus share the serial
+settings: --all then reads every address with these settings, to list the
+other slaves.
 
 The default order: baud rates 9600, 19200, 38400, 115200, 57600, 4800, 2400,
 1200, 14400, 28800, 76800, 230400; serial formats 8N1 (the most common in the
@@ -336,15 +337,30 @@ class Scanner:
 
 # --- command line ---
 
-def tcp2rtu_command(args: argparse.Namespace, fmt: SerialFormat) -> str:
-    """The mbtcp-tcp2rtu command for the settings found (with the RS-485 options given)."""
+# the mbtcp-client command of each probe function
+CLIENT_COMMANDS = {1: 'read-coils', 2: 'read-inputs', 3: 'read-holding', 4: 'read-input-regs'}
+
+
+def serial_options(args: argparse.Namespace, fmt: SerialFormat) -> str:
+    """The serial options of the settings found, for the other serial tools (with the RS-485 options given)."""
     options = [f'-b {fmt.baudrate}', f'--parity {fmt.parity}', f'--stopbits {fmt.stopbits}']
     if args.rs485:
         options.append('--rs485')
         for name in ('rs485_rts_tx', 'rs485_rts_rx', 'rs485_delay_before_tx', 'rs485_delay_before_rx'):
             if getattr(args, name) is not None:
                 options.append(f'--{name.replace("_", "-")} {getattr(args, name)}')
-    return f'mbtcp-tcp2rtu {" ".join(options)} {shell_quote(args.device)}'
+    return ' '.join(options)
+
+
+def tcp2rtu_command(args: argparse.Namespace, fmt: SerialFormat) -> str:
+    """The mbtcp-tcp2rtu command for the settings found."""
+    return f'mbtcp-tcp2rtu {serial_options(args, fmt)} {shell_quote(args.device)}'
+
+
+def client_command(args: argparse.Namespace, fmt: SerialFormat, address: int) -> str:
+    """The mbtcp-client command that sends the probe request to the slave found, with the settings found."""
+    return (f'mbtcp-client --serial {shell_quote(args.device)} {serial_options(args, fmt)} -u {address} '
+            f'{CLIENT_COMMANDS[args.function]} 0')
 
 
 def shell_quote(arg: str, windows: bool = os.name == 'nt') -> str:
@@ -413,6 +429,8 @@ def scan(port: Serial, args: argparse.Namespace) -> int:
     print(f'\nslave found at address {answer.address} ({fmt}), answer: {answer.describe()}')
     print('\nto use these settings with the Modbus/TCP to Modbus/RTU gateway:')
     print('  ' + tcp2rtu_command(args, fmt))
+    print('\nor to send requests to the slave from the command line:')
+    print('  ' + client_command(args, fmt, answer.address))
     if args.all:
         print(f'\nother slaves at {fmt}:')
         if not scanner.scan_bus(answer.address):

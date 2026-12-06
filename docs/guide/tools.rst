@@ -15,7 +15,8 @@ pyModbusTCP comes with 5 command line tools, built on the library:
      - Modbus/TCP server: test a client, a SCADA, a gateway...
    * - ``mbtcp-client``
      - ``python -m pyModbusTCP.tools client``
-     - Modbus/TCP client: read and write requests from the command line.
+     - Modbus/TCP client: read and write requests from the command line, also to a Modbus/RTU slave on a serial
+       line (``--serial``).
    * - ``mbtcp-tcp2rtu``
      - ``python -m pyModbusTCP.tools tcp2rtu``
      - Gateway: Modbus/TCP clients to Modbus/RTU slaves on a serial line.
@@ -30,7 +31,7 @@ Installation
 ------------
 
 The tools are part of the library: ``python -m pyModbusTCP.tools`` runs them without any other package. The
-serial tools (the gateways and mbtcp-rtu-scan) need pyserial, an optional dependency:
+serial tools (the gateways, mbtcp-rtu-scan and ``mbtcp-client --serial``) need pyserial, an optional dependency:
 
 .. code-block:: bash
 
@@ -78,6 +79,9 @@ Examples
 
     # read a device every second, show the frames
     mbtcp-client -H 192.168.1.10 -d read-input-regs 0 -n 2 -i 1
+
+    # the same requests to the Modbus/RTU slave 5 of /dev/ttyUSB0, at 19200 bauds 8E1 (no gateway)
+    mbtcp-client --serial /dev/ttyUSB0 -b 19200 --parity E -u 5 read-holding 0 -n 4
 
     # TCP clients of the 192.168.1.0/24 network can read (only) the RTU slaves of /dev/ttyUSB0
     mbtcp-tcp2rtu -H 0.0.0.0 -A 192.168.1.0/24 --read-only -b 19200 --parity E /dev/ttyUSB0
@@ -153,14 +157,29 @@ the gateway (dropped, or a serial port lost) is never reported to the client: it
 
     mbtcp-tcp2rtu --allow-broadcast --broadcast-delay 0.2 --broadcast-buffer 8 -b 19200 /dev/ttyUSB0
 
+Modbus/RTU with mbtcp-client --serial
+-------------------------------------
+
+With ``--serial DEVICE``, ``mbtcp-client`` is a Modbus/RTU master: it sends its requests to a slave of the serial
+line, without a gateway, and every command works the same way (reads, writes, ``write-read``, ``device-id``, typed
+values, the output formats, ``-i``). ``-u`` is then the address of the slave (1 to 247), ``-t`` its response time from
+the end of the request. The serial format is set by ``-b``/``--baudrate`` (default 9600), ``--parity`` (N) and
+``--stopbits`` (1), with 8 data bits; ``-e`` is the silence that ends a frame (default: 3.5 chars of the baud rate, at
+least 0.020 s), and the RS-485 options are the ones of the gateways.
+
+A frame of another slave, or that is not the response of the request (a late response, another master on the line),
+is ignored until the timeout; a frame with a bad CRC fails the request ("bad CRC on receive frame"). The local echo of
+some RS-485 adapters is skipped. ``-H``, ``-p``, ``-4`` and ``-6`` are refused with ``--serial``, the serial options
+without it. A broadcast (address 0) is not available: use ``mbtcp-tcp2rtu --allow-broadcast``.
+
 Find the settings of a slave with mbtcp-rtu-scan
 ------------------------------------------------
 
 For a slave whose settings are unknown, ``mbtcp-rtu-scan`` is a Modbus/RTU master that sends a read request (holding
 register 0, ``-f`` for coils, discrete inputs or input registers) with each baud rate and serial format, to each slave
 address in ascending order (1 to 247). Any valid answer gives the settings, an exception included (a slave without
-holding register 0 answers "illegal data address"); the tool prints them with the ``mbtcp-tcp2rtu`` command that uses
-them. The slaves of a bus share the serial settings: ``--all`` then reads every address with these settings, to list
+holding register 0 answers "illegal data address"); the tool prints them with the ``mbtcp-tcp2rtu`` and
+``mbtcp-client --serial`` commands that use them. The slaves of a bus share the serial settings: ``--all`` then reads every address with these settings, to list
 the other slaves.
 
 The order of the tries, from the most common to the least common:

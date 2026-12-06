@@ -368,6 +368,9 @@ def setup_rs485(port: 'Serial', args: argparse.Namespace) -> RS485Setup | None:
 # slave address 0 is the broadcast address of a serial line, 248 to 255 are reserved
 BROADCAST_ADDRESS = 0
 MAX_SLAVE_ADDRESS = 247
+# lower bound for the end-of-frame delay of a serial line (s): USB-serial adapters add latency (e.g. FTDI latency
+# timer), so the theoretical 3.5 char time is too short
+MIN_EOF_DELAY = 0.02
 
 
 def slave_address(value: str) -> int:

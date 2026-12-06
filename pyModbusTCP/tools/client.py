@@ -1,10 +1,11 @@
 """
-mbtcp-client: a Modbus/TCP client for the command line
-======================================================
+mbtcp-client: a Modbus/TCP (or Modbus/RTU) client for the command line
+======================================================================
 
 Run it as "mbtcp-client" (pyModbusTCP-cli package) or "python -m pyModbusTCP.tools client".
 
-Send one Modbus/TCP request (read or write) and print the result.
+Send one Modbus/TCP request (read or write) and print the result. With --serial, the request goes to a Modbus/RTU
+slave on a serial line instead (see MODBUS/RTU below).
 
 USAGE
 -----
@@ -20,6 +21,16 @@ $ mbtcp-client -H 192.168.1.10 write-read 0 20 22 1 -n 4     # write @0..2, then
 $ mbtcp-client -H 192.168.1.10 read-holding 0 -n 2 -T float32         # 2 float32 values: registers @0..3
 $ mbtcp-client -H 192.168.1.10 write-registers 0 3.14 -T float32 -B CDAB   # a float32, word swapped
 $ mbtcp-client -H 192.168.1.10 device-id
+$ mbtcp-client --serial /dev/ttyUSB0 -b 19200 --parity E -u 5 read-holding 0 -n 4   # Modbus/RTU slave 5
+
+MODBUS/RTU (--serial)
+---------------------
+--serial DEVICE sends the requests on a serial line (RS-485 / RS-232, directly or via a USB adapter), as a
+Modbus/RTU master: -u is then the address of the slave (1 to 247), -t its response time. The serial format is set
+by -b/--baudrate, --parity and --stopbits (8 data bits), -e the silence that ends a frame (default: 3.5 chars of
+the baud rate). Every command works the same way. It needs pyserial: pip install "pyModbusTCP[serial]" (installed
+with pyModbusTCP-cli). mbtcp-rtu-scan finds the serial format and the address of the slaves. -H, -p, -4 and -6 are
+refused with --serial, and a broadcast (address 0) is not available.
 
 Values accept the decimal, hexadecimal (0x...), octal (0o...) and binary (0b...) notations. Coil values accept
 1/0, on/off, true/false and yes/no (any case).
@@ -92,11 +103,17 @@ from ..constants import (
     READ_DEVICE_ID_CODES,
 )
 from ._common import (
+    MAX_SLAVE_ADDRESS,
+    MIN_EOF_DELAY,
+    SERIAL_MISSING_MSG,
     add_ip_version_args,
+    add_rs485_args,
     add_version_arg,
     check_ip_version_args,
+    check_rs485_args,
     client_timeout,
     positive_float,
+    positive_int,
     tcp_port,
     unit_id,
 )
@@ -155,19 +172,62 @@ def bool_value(value: str) -> bool:
     raise argparse.ArgumentTypeError(f'{value!r} is not a coil value (use {_COIL_WORDS_TXT})')
 
 
+def add_serial_args(parser: argparse.ArgumentParser) -> None:
+    """The options of --serial (Modbus/RTU): None when not given, refused without --serial (check_transport_args())."""
+    group = parser.add_argument_group(
+        'Modbus/RTU', 'send the requests to a slave on a serial line instead of a Modbus/TCP server (needs pyserial)')
+    group.add_argument('--serial', metavar='DEVICE', default=None, help='serial device (like /dev/ttyUSB0 or COM3)')
+    group.add_argument('-b', '--baudrate', type=positive_int, default=None, help='serial rate (default: 9600)')
+    group.add_argument('--parity', choices=('N', 'E', 'O'), default=None, help='parity (default: N)')
+    group.add_argument('--stopbits', type=float, choices=(1, 1.5, 2), default=None, help='stop bits (default: 1)')
+    group.add_argument('-e', '--eof', type=positive_float, default=None,
+                       help='end of frame delay in s (default: 3.5 chars of the baud rate, '
+                            f'at least {MIN_EOF_DELAY:.3f} s)')
+    add_rs485_args(parser)
+
+
+def check_transport_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    """A Modbus/TCP server or --serial: refuse the options of the other one, then set the defaults."""
+    check_rs485_args(parser, args)
+    if args.serial is None:
+        serial_options = {'-b/--baudrate': args.baudrate, '--parity': args.parity, '--stopbits': args.stopbits,
+                          '-e/--eof': args.eof, '--rs485': args.rs485 or None}
+        for name, value in serial_options.items():
+            if value is not None:
+                parser.error(f'{name} needs --serial')
+        args.host = 'localhost' if args.host is None else args.host
+        args.port = MODBUS_PORT if args.port is None else args.port
+        check_ip_version_args(parser, args)
+        return
+    tcp_options = {'-H/--host': args.host, '-p/--port': args.port, '-4/-6': args.ip_version}
+    for name, value in tcp_options.items():
+        if value is not None:
+            parser.error(f'{name} can\'t be used with --serial (a Modbus/TCP server)')
+    if not 1 <= args.unit_id <= MAX_SLAVE_ADDRESS:
+        parser.error(f'-u/--unit-id is the slave address with --serial: 1 to {MAX_SLAVE_ADDRESS}')
+    args.baudrate = 9600 if args.baudrate is None else args.baudrate
+    args.parity = 'N' if args.parity is None else args.parity
+    args.stopbits = 1.0 if args.stopbits is None else args.stopbits
+
+
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog='mbtcp-client', description='Modbus/TCP client for the command line',
+    parser = argparse.ArgumentParser(prog='mbtcp-client',
+                                     description='Modbus/TCP (or Modbus/RTU with --serial) client for the command line',
                                      epilog='Exit status: 0 success, 1 request failed, 2 invalid parameter, '
                                             '130 interrupted (Ctrl-C).')
-    parser.add_argument('-H', '--host', default='localhost', help='server host (default: localhost)')
-    parser.add_argument('-p', '--port', type=tcp_port, default=MODBUS_PORT,
+    # (-H, -p: None when not given, refused with --serial, see check_transport_args())
+    parser.add_argument('-H', '--host', default=None, help='server host (default: localhost)')
+    parser.add_argument('-p', '--port', type=tcp_port, default=None,
                         help=f'server TCP port (default: {MODBUS_PORT})')
     add_ip_version_args(parser)
-    parser.add_argument('-u', '--unit-id', type=unit_id, default=1, help='unit id, 0 to 255 (default: 1)')
+    parser.add_argument('-u', '--unit-id', type=unit_id, default=1,
+                        help=f'unit id, 0 to 255, or the slave address with --serial, 1 to {MAX_SLAVE_ADDRESS} '
+                             '(default: 1)')
     parser.add_argument('-t', '--timeout', type=client_timeout, default=5.0,
                         help='request timeout in s, less than 3600 (default: 5.0)')
     parser.add_argument('-d', '--debug', action='store_true', help='debug mode (dump every frame)')
     add_version_arg(parser)
+    add_serial_args(parser)
     sub = parser.add_subparsers(dest='command', required=True, metavar='COMMAND')
 
     # options of the commands that print a result
@@ -479,12 +539,16 @@ class Output:
     # header of the table
 
     def server_txt(self) -> str:
+        """The server, or the serial line with --serial ("/dev/ttyUSB0 19200 8E1"), then its unit id or slave."""
+        if getattr(self.args, 'serial', None) is not None:
+            return (f'{self.args.serial} {self.args.baudrate} 8{self.args.parity}{self.args.stopbits:g}'
+                    f'{self.sep}slave {self.args.unit_id}')
         host = f'[{self.args.host}]' if ':' in self.args.host else self.args.host
-        return f'{host}:{self.args.port}'
+        return f'{host}:{self.args.port}{self.sep}unit {self.args.unit_id}'
 
     def header(self, title: str, detail: str, duration: float | None) -> list[str]:
         s = self.style
-        parts = [s.bold(s.cyan(title)), self.server_txt(), f'unit {self.args.unit_id}']
+        parts = [s.bold(s.cyan(title)), self.server_txt()]
         if detail:
             parts.append(detail)
         if duration is not None:
@@ -735,7 +799,7 @@ class Output:
         plural = 's' if count > 1 else ''
         span = span_txt(self.args.address, count)
         parts = [s.green(s.bold('OK')) + ' ' + s.bold(self.args.command), self.server_txt(),
-                 f'unit {self.args.unit_id}', f'{count} {kind}{plural} written @ {span}', f'{duration * 1000:.1f} ms']
+                 f'{count} {kind}{plural} written @ {span}', f'{duration * 1000:.1f} ms']
         self.write(s.dim(self.sep).join(parts) + '\n')
 
     def device_id(self, objects: list[tuple[int, bytes]], conformity: int, duration: float) -> None:
@@ -945,15 +1009,37 @@ def check_write_read(args: argparse.Namespace, parser: argparse.ArgumentParser, 
                          f'address (65535)')
 
 
+def make_client(args: argparse.Namespace, parser: argparse.ArgumentParser) -> ModbusClient | None:
+    """The client of the options: Modbus/TCP, or Modbus/RTU with --serial (None if its port can't be opened)."""
+    if args.serial is None:
+        return ModbusClient(host=args.host, port=args.port, unit_id=args.unit_id, timeout=args.timeout,
+                            ip_version=args.ip_version)
+    try:
+        # imported here: pyserial is only needed by --serial
+        from ._rtu_client import open_rtu_client
+    except ModuleNotFoundError as e:
+        if e.name != 'serial':
+            raise
+        parser.error(f'--serial: {SERIAL_MISSING_MSG}')
+    try:
+        return open_rtu_client(args)
+    except OSError as e:
+        # pyserial's SerialException: a device that doesn't exist, busy, no permission...
+        print(f'error: serial device error: {e}', file=sys.stderr)
+        return None
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-    check_ip_version_args(parser, args)
+    check_transport_args(parser, args)
     check_args(args)
     logging.basicConfig(level=logging.DEBUG if args.debug else logging.WARNING, format='%(message)s')
     try:
-        with ModbusClient(host=args.host, port=args.port, unit_id=args.unit_id, timeout=args.timeout,
-                          ip_version=args.ip_version) as client:
+        client = make_client(args, parser)
+        if client is None:
+            return 1
+        with client:
             ok = run_command(client, args)
     except (TypeError, ValueError) as e:
         # parameter refused by the library (unit id, address or number of items out of range...)
