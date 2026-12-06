@@ -7,7 +7,7 @@ name = "pyModbusTCP"
 # optional-dependencies: the extras serial and cli, set by hatch_metadata.py (cli: exactly this release of
 # pyModbusTCP-cli, from the version)
 dynamic = ["version", "optional-dependencies"]
-description = "A simple Modbus/TCP library for Python"
+description = "A simple Modbus/TCP client and server library for Python"
 readme = "README.md"
 requires-python = ">=3.10"
 authors = [{ name = "Loïc Lefebvre" }]

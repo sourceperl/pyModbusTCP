@@ -181,6 +181,8 @@ Revision history for pyModbusTCP
     - tools/check_updates.sh, tools/update_constraints.sh: PyPI only (no configuration file of pip, PIP_CONFIG_FILE
       set to os.devnull, no index variable, uv --no-config): an index of the configuration (piwheels in the
       /etc/pip.conf of Raspberry Pi OS) has no upload time for --uploaded-prior-to.
+    - one description of the library everywhere (pyproject.toml, __description__, README, docs): "A simple
+      Modbus/TCP client and server library for Python"; "Modbus" spelled the same in the header of __init__.py.
     - python -m pyModbusTCP.tools without a command prints its usage and the error on stderr (status 2), like
       argparse, no longer on stdout; --help stays on stdout.
     - mbtcp-client, mbtcp-rtu2tcp: -t (the timeout of the TCP client) is checked with the other options, less than
