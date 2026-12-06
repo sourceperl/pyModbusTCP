@@ -347,7 +347,8 @@ Port 502 without root
 
     This does not work with pipx, whose environments use links to the system interpreter (``setcap`` refuses them):
     install pyModbusTCP-cli in a dedicated virtual environment created with ``--copies``, then run
-    ``venv/bin/mbtcp-server`` (the commands of the environment run its ``bin/python3``).
+    ``venv/bin/mbtcp-server``. A command of the environment runs the interpreter of its first line (``python``,
+    ``python3`` or ``python3.x``, depending on how pip was run): give the capability to the three of them.
 
 Options
 -------

@@ -33,9 +33,14 @@ python3 -m venv --copies --upgrade venv                     # replace them by re
 
 ### 2. Give the capability to the interpreter
 
+With `--copies`, `python`, `python3` and `python3.x` are three separate files: give the capability to the three of
+them. A command installed in the venv (like `mbtcp-server`) runs the one of its first line, which depends on how pip
+was run (`venv/bin/pip`: `python3.x`, `venv/bin/python -m pip`: `python`), see `head -1 venv/bin/mbtcp-server`.
+
 ```bash
-sudo setcap 'cap_net_bind_service=+ep' venv/bin/python3
-getcap venv/bin/python3          # check, must print: venv/bin/python3 cap_net_bind_service=ep
+# setcap takes one file at a time (the capability is repeated for each one)
+for f in venv/bin/python venv/bin/python3 venv/bin/python3.*; do sudo setcap 'cap_net_bind_service=+ep' "$f"; done
+getcap venv/bin/python*          # check: cap_net_bind_service=ep for each of the three files
 ```
 
 ### 3. Run the server as a regular user
@@ -44,7 +49,7 @@ getcap venv/bin/python3          # check, must print: venv/bin/python3 cap_net_b
 venv/bin/python3 examples/server.py --host 192.168.1.10 --port 502
 ```
 
-Use this exact file (`venv/bin/python3`): `venv/bin/python` is another copy, without the capability.
+Any interpreter of this venv has the capability (`venv/bin/python`, `python3` or `python3.x`), never another one.
 
 ### Precautions
 
@@ -56,7 +61,7 @@ Use this exact file (`venv/bin/python3`): `venv/bin/python` is another copy, wit
   `setcap ... $(readlink -f venv/bin/python3)`: that is the system interpreter.
 - The capability is lost when the interpreter is replaced (Python update, `--upgrade`, venv recreated): run `setcap`
   again.
-- To remove it: `sudo setcap -r venv/bin/python3`.
+- To remove it: `for f in venv/bin/python venv/bin/python3 venv/bin/python3.*; do sudo setcap -r "$f"; done`.
 
 ### In every case
 

@@ -181,6 +181,9 @@ Revision history for pyModbusTCP
     - tools/check_updates.sh, tools/update_constraints.sh: PyPI only (no configuration file of pip, PIP_CONFIG_FILE
       set to os.devnull, no index variable, uv --no-config): an index of the configuration (piwheels in the
       /etc/pip.conf of Raspberry Pi OS) has no upload time for --uploaded-prior-to.
+    - docs (port 502 without root): the capability on the three interpreters of the venv (python, python3,
+      python3.x: three files with --copies), not only python3: the mbtcp-* commands run the one of their first line,
+      python3.x when installed by venv/bin/pip, python by venv/bin/python -m pip.
     - mbtcp-server, mbtcp-tcp2rtu: the default port is 502, the standard Modbus/TCP port, like the clients and
       ModbusServer (was 5020). On Linux, a port below 1024 needs a privilege: -p 5020, or the capability of a
       dedicated venv, never root. ModbusServer.start(): the NetworkError of a failed listen gives the address, the

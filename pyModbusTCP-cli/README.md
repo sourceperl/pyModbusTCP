@@ -96,11 +96,15 @@ environment dedicated to the tools instead:
 ```bash
 python3 -m venv --copies ~/mbtcp-venv          # --copies: real interpreter files, not links to the system one
 ~/mbtcp-venv/bin/pip install pyModbusTCP-cli
-sudo setcap 'cap_net_bind_service=+ep' ~/mbtcp-venv/bin/python3
+# the 3 interpreters of the venv (python, python3, python3.x: 3 separate files with --copies), one at a time
+for f in ~/mbtcp-venv/bin/python ~/mbtcp-venv/bin/python3 ~/mbtcp-venv/bin/python3.*; do
+    sudo setcap 'cap_net_bind_service=+ep' "$f"
+done
 ~/mbtcp-venv/bin/mbtcp-server -H 192.168.1.10 -p 502
 ```
 
-The commands of this virtual environment run its `bin/python3`, the file with the capability. This does not work
+The commands of this virtual environment run one of its interpreters (the one of their first line: `python3.x` when
+installed by `bin/pip`, `python` by `bin/python -m pip`), hence the capability on the three of them. This does not work
 with pipx, whose environments use links to the system interpreter (`setcap` refuses them). See "Listen on the standard
 Modbus port 502 without root" in the [examples README](https://github.com/sourceperl/pyModbusTCP/tree/master/examples)
 for the details and the precautions.
