@@ -25,7 +25,6 @@ from ..constants import (
     READ_HOLDING_REGISTERS,
     READ_INPUT_REGISTERS,
     VERSION,
-    WRITE_FILE_RECORD,
     WRITE_MULTIPLE_COILS,
     WRITE_MULTIPLE_REGISTERS,
     WRITE_READ_MULTIPLE_REGISTERS,
@@ -403,11 +402,6 @@ def is_permission_error(exc: BaseException) -> bool:
 
 
 # --- the functions relayed by the gateways ---
-
-# the functions that can be broadcast (unit id or slave address 0): writes only, no slave answers (a read has no
-# meaning)
-BROADCAST_FUNCTION_CODES = frozenset({WRITE_SINGLE_COIL, WRITE_SINGLE_REGISTER, WRITE_MULTIPLE_COILS,
-                                      WRITE_MULTIPLE_REGISTERS, WRITE_FILE_RECORD, MASK_WRITE_REGISTER})
 
 
 @dataclass(frozen=True)

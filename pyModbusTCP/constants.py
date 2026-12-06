@@ -35,6 +35,15 @@ WRITE_FUNCTION_CODES = (WRITE_SINGLE_COIL, WRITE_SINGLE_REGISTER, WRITE_MULTIPLE
 # its fallback handler (an unknown function may write: diagnostics 0x08, a private function...)
 READ_FUNCTION_CODES = (READ_COILS, READ_DISCRETE_INPUTS, READ_HOLDING_REGISTERS, READ_INPUT_REGISTERS,
                        ENCAPSULATED_INTERFACE_TRANSPORT)
+# the functions that can be broadcast (unit id 0): they write data and need no reply (not 0x17, it reads too)
+BROADCAST_FUNCTION_CODES = (WRITE_SINGLE_COIL, WRITE_SINGLE_REGISTER, WRITE_MULTIPLE_COILS, WRITE_MULTIPLE_REGISTERS,
+                            WRITE_FILE_RECORD, MASK_WRITE_REGISTER)
+# max quantity of items of a request, from the Modbus specification (a PDU of at most 253 bytes)
+MAX_READ_BITS = 0x07D0  # 2000: read coils (0x01), read discrete inputs (0x02)
+MAX_READ_REGS = 0x007D  # 125: read holding registers (0x03), read input registers (0x04), read part of 0x17
+MAX_WRITE_BITS = 0x07B0  # 1968: write multiple coils (0x0F)
+MAX_WRITE_REGS = 0x007B  # 123: write multiple registers (0x10)
+MAX_WRITE_READ_REGS = 0x0079  # 121: write part of write/read multiple registers (0x17)
 # MEI type
 MEI_TYPE_READ_DEVICE_ID = 0x0E
 # Read Device ID codes of the read device identification (0x2B/0x0E): stream access to the objects of a level (basic

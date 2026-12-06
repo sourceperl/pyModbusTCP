@@ -2298,6 +2298,14 @@ def test_rtu_scan_shell_quote() -> None:
     assert shell_quote('C:\\my port', windows=True) == '"C:\\my port"'
 
 
+def test_tcp2rtu_broadcast_functions() -> None:
+    """The response sizes of the broadcasts of mbtcp-tcp2rtu cover exactly the functions that can be broadcast."""
+    pytest.importorskip('serial')
+    from pyModbusTCP.constants import BROADCAST_FUNCTION_CODES
+    from pyModbusTCP.tools.tcp_to_rtu_gw import BROADCAST_FUNCTIONS
+    assert set(BROADCAST_FUNCTIONS) == set(BROADCAST_FUNCTION_CODES)
+
+
 def test_argparse_types() -> None:
     import argparse
 

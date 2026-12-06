@@ -81,7 +81,16 @@ from typing import TextIO
 
 from ..client import ModbusClient
 from ..codec import ByteOrder, Codec, DataType
-from ..constants import MODBUS_PORT, READ_DEVICE_ID_BASIC, READ_DEVICE_ID_CODES
+from ..constants import (
+    MAX_READ_BITS,
+    MAX_READ_REGS,
+    MAX_WRITE_BITS,
+    MAX_WRITE_READ_REGS,
+    MAX_WRITE_REGS,
+    MODBUS_PORT,
+    READ_DEVICE_ID_BASIC,
+    READ_DEVICE_ID_CODES,
+)
 from ._common import (
     add_ip_version_args,
     add_version_arg,
@@ -178,10 +187,10 @@ def build_parser() -> argparse.ArgumentParser:
                             'ABCD big endian (default), CDAB word swap, BADC byte swap, DCBA little endian')
 
     # read requests
-    reads = (('read-coils', 'read coils (function 0x01)', 2000),
-             ('read-inputs', 'read discrete inputs (function 0x02)', 2000),
-             ('read-holding', 'read holding registers (function 0x03)', 125),
-             ('read-input-regs', 'read input registers (function 0x04)', 125))
+    reads = (('read-coils', 'read coils (function 0x01)', MAX_READ_BITS),
+             ('read-inputs', 'read discrete inputs (function 0x02)', MAX_READ_BITS),
+             ('read-holding', 'read holding registers (function 0x03)', MAX_READ_REGS),
+             ('read-input-regs', 'read input registers (function 0x04)', MAX_READ_REGS))
     for name, help_txt, max_nb in reads:
         registers = 'coils' not in name and 'inputs' not in name
         p = sub.add_parser(name, help=help_txt, description=help_txt, parents=[output] + ([typed] if registers else []))
@@ -205,7 +214,7 @@ def build_parser() -> argparse.ArgumentParser:
     txt = 'write multiple coils (function 0x0F)'
     p = sub.add_parser('write-coils', help=txt, description=txt)
     p.add_argument('address', type=int_value, help='first coil address (0 to 65535)')
-    p.add_argument('values', type=bool_value, nargs='+', help=f'{_COIL_WORDS_TXT} (1 to 1968 values)')
+    p.add_argument('values', type=bool_value, nargs='+', help=f'{_COIL_WORDS_TXT} (1 to {MAX_WRITE_BITS} values)')
     txt = 'write a single holding register (function 0x06)'
     p = sub.add_parser('write-register', help=txt, description=txt)
     p.add_argument('address', type=int_value, help='register address (0 to 65535)')
@@ -214,7 +223,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser('write-registers', help=txt, description=txt, parents=[typed])
     p.add_argument('address', type=int_value, help='first register address (0 to 65535)')
     p.add_argument('values', nargs='+',
-                   help='values (0 to 65535, or -32768 to -1 for a signed value, 1 to 123 registers), '
+                   help=f'values (0 to 65535, or -32768 to -1 for a signed value, 1 to {MAX_WRITE_REGS} registers), '
                         'of the type of -T')
     p.set_defaults(command_parser=p)
 
@@ -234,12 +243,12 @@ def build_parser() -> argparse.ArgumentParser:
                               '"!" marks\na register whose value read differs from the value written.')
     p.add_argument('address', type=int_value, help='first register address of the write (0 to 65535)')
     p.add_argument('values', nargs='+',
-                   help='values to write (0 to 65535, or -32768 to -1 for a signed value, 1 to 121 registers), '
-                        'of the type of -T')
+                   help='values to write (0 to 65535, or -32768 to -1 for a signed value, '
+                        f'1 to {MAX_WRITE_READ_REGS} registers), of the type of -T')
     p.add_argument('-r', '--read', type=int_value, default=None, metavar='ADDRESS',
                    help='first register address of the read (default: the address of the write)')
     p.add_argument('-n', '--number', type=int_value, default=None,
-                   help='number of registers (or of values with -T) to read, 1 to 125 registers '
+                   help=f'number of registers (or of values with -T) to read, 1 to {MAX_READ_REGS} registers '
                         '(default: the number of values written)')
     p.add_argument('--hex', action='store_true',
                    help='values in hexadecimal (plain, csv and json formats: the table shows them all)')
@@ -894,8 +903,8 @@ def check_args(args: argparse.Namespace) -> None:
         args.codec = Codec(DataType(args.type or 'uint16'), ByteOrder(args.byte_order or 'ABCD'))
     codec: Codec | None = args.codec
     step = 1 if codec is None else codec.words
-    if args.command.startswith('read-') and codec is not None and not 1 <= args.number * step <= 125:
-        parser.error(f'-n/--number must be between 1 and {125 // step} '
+    if args.command.startswith('read-') and codec is not None and not 1 <= args.number * step <= MAX_READ_REGS:
+        parser.error(f'-n/--number must be between 1 and {MAX_READ_REGS // step} '
                      f'({codec.data_type.value} values of {step} registers)')
     if args.command in ('write-registers', 'write-read'):
         args.registers = parse_values(args, parser, codec)
@@ -921,10 +930,11 @@ def parse_values(args: argparse.Namespace, parser: argparse.ArgumentParser, code
 def check_write_read(args: argparse.Namespace, parser: argparse.ArgumentParser, step: int) -> None:
     """write-read: the ranges of the write and of the read."""
     unit = 'registers' if step == 1 else f'registers ({len(args.values)} values)'
-    if not 1 <= len(args.registers) <= 121:
-        parser.error(f'1 to 121 registers can be written, {len(args.registers)} {unit} given')
-    if args.number is not None and not 1 <= args.number * step <= 125:
-        parser.error(f'-n/--number must be between 1 and {125 // step} ({125 // step * step} registers read), '
+    if not 1 <= len(args.registers) <= MAX_WRITE_READ_REGS:
+        parser.error(f'1 to {MAX_WRITE_READ_REGS} registers can be written, {len(args.registers)} {unit} given')
+    max_values = MAX_READ_REGS // step
+    if args.number is not None and not 1 <= args.number * step <= MAX_READ_REGS:
+        parser.error(f'-n/--number must be between 1 and {max_values} ({max_values * step} registers read), '
                      f'not {args.number}')
     read_address, read_count = write_read_span(args)
     for name, address, count in (('write', args.address, len(args.registers)), ('read', read_address, read_count)):

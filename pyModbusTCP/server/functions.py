@@ -24,6 +24,11 @@ from typing import TYPE_CHECKING, Any
 from ..constants import (
     ENCAPSULATED_INTERFACE_TRANSPORT,
     MAX_PDU_SIZE,
+    MAX_READ_BITS,
+    MAX_READ_REGS,
+    MAX_WRITE_BITS,
+    MAX_WRITE_READ_REGS,
+    MAX_WRITE_REGS,
     MEI_TYPE_READ_DEVICE_ID,
     READ_COILS,
     READ_DEVICE_ID_BASIC,
@@ -142,7 +147,7 @@ def read_bits(req: Request) -> bytes:
     """Functions Read Coils (0x01) and Read Discrete Inputs (0x02)."""
     _check_size(req, 5)
     (address, quantity) = req.unpack('>HH', 1, 5)
-    if not 0x0001 <= quantity <= 0x07D0:
+    if not 1 <= quantity <= MAX_READ_BITS:
         raise IllegalDataValue()
     space = Space.COILS if req.function_code == READ_COILS else Space.DISCRETE_INPUTS
     with req.transaction() as tx:
@@ -155,7 +160,7 @@ def read_words(req: Request) -> bytes:
     """Functions Read Holding Registers (0x03) and Read Input Registers (0x04)."""
     _check_size(req, 5)
     (address, quantity) = req.unpack('>HH', 1, 5)
-    if not 0x0001 <= quantity <= 0x007D:
+    if not 1 <= quantity <= MAX_READ_REGS:
         raise IllegalDataValue()
     space = Space.HOLDING_REGISTERS if req.function_code == READ_HOLDING_REGISTERS else Space.INPUT_REGISTERS
     with req.transaction() as tx:
@@ -187,7 +192,7 @@ def write_multiple_coils(req: Request) -> bytes:
     """Function Write Multiple Coils (0x0F)."""
     (address, quantity, byte_count) = req.unpack('>HHB', 1, 6)
     # byte count must match the quantity, the data must be complete, no byte after them (see _check_size())
-    if not (0x0001 <= quantity <= 0x07B0 and byte_count == (quantity + 7) // 8 and len(req.pdu) == 6 + byte_count):
+    if not (1 <= quantity <= MAX_WRITE_BITS and byte_count == (quantity + 7) // 8 and len(req.pdu) == 6 + byte_count):
         raise IllegalDataValue()
     bits = _unpack_bits(req.pdu[6:6 + byte_count], quantity)
     with req.transaction() as tx:
@@ -198,7 +203,7 @@ def write_multiple_coils(req: Request) -> bytes:
 def write_multiple_registers(req: Request) -> bytes:
     """Function Write Multiple Registers (0x10)."""
     (address, quantity, byte_count) = req.unpack('>HHB', 1, 6)
-    if not (0x0001 <= quantity <= 0x007B and byte_count == quantity * 2 and len(req.pdu) == 6 + byte_count):
+    if not (1 <= quantity <= MAX_WRITE_REGS and byte_count == quantity * 2 and len(req.pdu) == 6 + byte_count):
         raise IllegalDataValue()
     words = list(req.unpack(f'>{quantity}H', 6, 6 + byte_count))
     with req.transaction() as tx:
@@ -213,8 +218,8 @@ def write_read_multiple_registers(req: Request) -> bytes:
     fails (like an invalid address), the write is cancelled.
     """
     (read_address, read_quantity, write_address, write_quantity, byte_count) = req.unpack('>HHHHB', 1, 10)
-    if not (0x0001 <= write_quantity <= 0x0079 and byte_count == write_quantity * 2
-            and len(req.pdu) == 10 + byte_count and 0x0001 <= read_quantity <= 0x007D):
+    if not (1 <= write_quantity <= MAX_WRITE_READ_REGS and byte_count == write_quantity * 2
+            and len(req.pdu) == 10 + byte_count and 1 <= read_quantity <= MAX_READ_REGS):
         raise IllegalDataValue()
     words = list(req.unpack(f'>{write_quantity}H', 10, 10 + byte_count))
     with req.transaction() as tx:

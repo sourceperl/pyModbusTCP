@@ -252,6 +252,8 @@ from ..constants import (
     GET_COMM_EVENT_COUNTER,
     GET_COMM_EVENT_LOG,
     MASK_WRITE_REGISTER,
+    MAX_WRITE_BITS,
+    MAX_WRITE_REGS,
     MEI_TYPE_READ_DEVICE_ID,
     MODBUS_PORT,
     READ_COILS,
@@ -302,8 +304,8 @@ logger = logging.getLogger("mbtcp-tcp2rtu")
 QUEUE_SIZE = 16
 # pending requests (waiting for the serial line or in progress) of a single client host: a host can't fill the queue
 MAX_PENDING_PER_HOST = 2
-# functions that can be broadcast (writes, no answer from the slaves) -> size of their normal response, the start of
-# the request (None: the whole request, an echo)
+# the functions that can be broadcast (BROADCAST_FUNCTION_CODES: writes, no answer from the slaves) -> size of their
+# normal response, the start of the request (None: the whole request, an echo)
 BROADCAST_FUNCTIONS: dict[int, int | None] = {
     WRITE_SINGLE_COIL: 5, WRITE_SINGLE_REGISTER: 5, WRITE_MULTIPLE_COILS: 5, WRITE_MULTIPLE_REGISTERS: 5,
     WRITE_FILE_RECORD: None, MASK_WRITE_REGISTER: 7,
@@ -406,11 +408,6 @@ def request_size_ok(pdu: bytes) -> bool:
     return True
 
 
-# max quantity of a broadcast of 0x0F (coils) and 0x10 (registers), as for a request of the Modbus specification
-MAX_WRITE_COILS = 0x07B0
-MAX_WRITE_REGISTERS = 0x007B
-
-
 def broadcast_error(pdu: bytes) -> int:
     """Check the content of a broadcast request PDU, like a slave would check it: 0 if it's valid, else the code of the
     exception that a slave would answer (no slave answers a broadcast: the gateway answers it in its place).
@@ -431,7 +428,7 @@ def broadcast_error(pdu: bytes) -> int:
     if func_code in (WRITE_MULTIPLE_COILS, WRITE_MULTIPLE_REGISTERS):
         # the byte count matches the quantity (see request_size_ok()): the range of the quantity
         address, quantity = int.from_bytes(pdu[1:3], 'big'), int.from_bytes(pdu[3:5], 'big')
-        max_quantity = MAX_WRITE_COILS if func_code == WRITE_MULTIPLE_COILS else MAX_WRITE_REGISTERS
+        max_quantity = MAX_WRITE_BITS if func_code == WRITE_MULTIPLE_COILS else MAX_WRITE_REGS
         if not 1 <= quantity <= max_quantity:
             return EXP_DATA_VALUE
         if address + quantity > 0x10000:

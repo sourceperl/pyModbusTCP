@@ -85,6 +85,17 @@ The tuples of codes:
   handler of the application (or a gateway) could answer them.
 - ``READ_FUNCTION_CODES``: the functions that only read data, 0x01 to 0x04 and 0x2B (with the MEI type 0x0E): the
   only ones that a read-only server gives to its fallback handler.
+- ``BROADCAST_FUNCTION_CODES``: the functions that can be broadcast (unit id 0), the writes that need no reply: 0x05,
+  0x06, 0x0F, 0x10, 0x15 and 0x16 (not 0x17, it reads too). The client and the gateways use it.
+
+The max quantity of items of a request, from the Modbus specification (the client, the server and the tools check
+them):
+
+- ``MAX_READ_BITS`` (2000): read coils (0x01) and read discrete inputs (0x02).
+- ``MAX_READ_REGS`` (125): read holding registers (0x03), read input registers (0x04) and the read of 0x17.
+- ``MAX_WRITE_BITS`` (1968): write multiple coils (0x0F).
+- ``MAX_WRITE_REGS`` (123): write multiple registers (0x10).
+- ``MAX_WRITE_READ_REGS`` (121): the write of write/read multiple registers (0x17).
 
 Read device identification codes
 --------------------------------

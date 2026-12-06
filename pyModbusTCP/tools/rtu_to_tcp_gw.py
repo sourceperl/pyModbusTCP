@@ -142,7 +142,6 @@ from dataclasses import dataclass, field
 from threading import Event, Thread
 
 from ._common import (
-    BROADCAST_FUNCTION_CODES,
     DEFAULT_FUNCTIONS,
     READ_ONLY_FUNCTIONS,
     SERIAL_MISSING_MSG,
@@ -174,6 +173,7 @@ except ModuleNotFoundError as _exc:
 
 from ..client import ModbusClient
 from ..constants import (
+    BROADCAST_FUNCTION_CODES,
     EXP_GATEWAY_PATH_UNAVAILABLE,
     EXP_GATEWAY_TARGET_DEVICE_FAILED_TO_RESPOND,
     EXP_ILLEGAL_FUNCTION,

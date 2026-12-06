@@ -5,8 +5,8 @@ from collections.abc import Iterable
 from typing import TYPE_CHECKING
 
 from ..constants import (
+    BROADCAST_FUNCTION_CODES,
     ENCAPSULATED_INTERFACE_TRANSPORT,
-    MASK_WRITE_REGISTER,
     MAX_PDU_SIZE,
     MB_FRAME_ERR,
     MEI_TYPE_READ_DEVICE_ID,
@@ -16,7 +16,6 @@ from ..constants import (
     READ_DISCRETE_INPUTS,
     READ_HOLDING_REGISTERS,
     READ_INPUT_REGISTERS,
-    WRITE_FILE_RECORD,
     WRITE_MULTIPLE_COILS,
     WRITE_MULTIPLE_REGISTERS,
     WRITE_READ_MULTIPLE_REGISTERS,
@@ -43,10 +42,6 @@ from ._common import (
 from ._errors import InternalError, NetworkError
 from ._validators import check_addr_nb, check_regs_values, validate_flag
 from .device_id import DeviceIdentificationResponse
-
-# the functions that can be broadcast: they write data and need no reply (not 0x17, it reads too)
-BROADCAST_FUNCTION_CODES = (WRITE_SINGLE_COIL, WRITE_SINGLE_REGISTER, WRITE_MULTIPLE_COILS, WRITE_MULTIPLE_REGISTERS,
-                            WRITE_FILE_RECORD, MASK_WRITE_REGISTER)
 
 
 def _decode_regs(data: bytes, count: int) -> list[int]:
