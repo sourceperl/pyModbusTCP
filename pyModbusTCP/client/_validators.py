@@ -92,11 +92,15 @@ def validate_unit_id(value: object) -> int:
     return value
 
 
+# the timeout of a request is less than this (s): an hour, the bound of ModbusClient and of the -t of the tools
+MAX_TIMEOUT = 3600.0
+
+
 def validate_timeout(value: object) -> float:
     if isinstance(value, bool) or not isinstance(value, (float, int)):
         raise TypeError('timeout must be a float')
-    if not (math.isfinite(value) and 0.0 < value < 3600.0):
-        raise ValueError('timeout can\'t be set (valid between 0 and 3600)')
+    if not (math.isfinite(value) and 0.0 < value < MAX_TIMEOUT):
+        raise ValueError(f'timeout can\'t be set (valid between 0 and {MAX_TIMEOUT:.0f})')
     return float(value)
 
 

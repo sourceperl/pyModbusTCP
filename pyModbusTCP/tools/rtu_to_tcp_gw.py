@@ -152,6 +152,7 @@ from ._common import (
     add_version_arg,
     check_ip_version_args,
     check_rs485_args,
+    client_timeout,
     function_filter,
     positive_float,
     positive_int,
@@ -550,8 +551,8 @@ def main(argv: list[str] | None = None) -> int:
                         help=f'server TCP port (default: {MODBUS_PORT})')
     add_ip_version_args(parser)
     parser.add_argument('-u', '--unit-id', type=unit_id, default=1, help='server unit id, 0 to 255 (default: 1)')
-    parser.add_argument('-t', '--timeout', type=positive_float, default=1.0,
-                        help='server timeout delay in s (default: 1.0)')
+    parser.add_argument('-t', '--timeout', type=client_timeout, default=1.0,
+                        help='server timeout delay in s, less than 3600 (default: 1.0)')
     parser.add_argument('-d', '--debug', action='store_true', help='debug mode')
     add_rs485_args(parser)
     add_version_arg(parser)

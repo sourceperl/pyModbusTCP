@@ -86,6 +86,7 @@ from ._common import (
     add_ip_version_args,
     add_version_arg,
     check_ip_version_args,
+    client_timeout,
     positive_float,
     tcp_port,
     unit_id,
@@ -154,8 +155,8 @@ def build_parser() -> argparse.ArgumentParser:
                         help=f'server TCP port (default: {MODBUS_PORT})')
     add_ip_version_args(parser)
     parser.add_argument('-u', '--unit-id', type=unit_id, default=1, help='unit id, 0 to 255 (default: 1)')
-    parser.add_argument('-t', '--timeout', type=positive_float, default=5.0,
-                        help='request timeout in s (default: 5.0)')
+    parser.add_argument('-t', '--timeout', type=client_timeout, default=5.0,
+                        help='request timeout in s, less than 3600 (default: 5.0)')
     parser.add_argument('-d', '--debug', action='store_true', help='debug mode (dump every frame)')
     add_version_arg(parser)
     sub = parser.add_subparsers(dest='command', required=True, metavar='COMMAND')

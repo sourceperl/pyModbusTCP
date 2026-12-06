@@ -1427,6 +1427,7 @@ def test_tcp2rtu_cancelled_request_is_not_sent() -> None:
     ('rtu_to_tcp_gw', ['-a', '248'], '-a/--address'),
     ('rtu_to_tcp_gw', ['-e', 'inf'], '-e/--eof'),
     ('rtu_to_tcp_gw', ['-t', '0'], '-t/--timeout'),
+    ('rtu_to_tcp_gw', ['-t', '3600'], '-t/--timeout'),
     ('tcp_to_rtu_gw', ['--rs485-rts-tx', 'low'], '--rs485-rts-tx needs --rs485'),
     ('tcp_to_rtu_gw', ['--rs485', '--rs485-rts-rx', 'medium'], '--rs485-rts-rx'),
     ('tcp_to_rtu_gw', ['--rs485', '--rs485-delay-before-tx', '0.5'], '--rs485-delay-before-tx'),
@@ -2295,6 +2296,10 @@ def test_argparse_types() -> None:
     for bad in ('0', '-1', 'nan', 'inf', '-inf', '1e300', '86401', 'abc'):
         with pytest.raises(argparse.ArgumentTypeError):
             _common.positive_float(bad)
+    assert _common.client_timeout('3599.5') == 3599.5
+    for bad in ('0', 'nan', 'inf', '3600', 'abc'):
+        with pytest.raises(argparse.ArgumentTypeError):
+            _common.client_timeout(bad)
     assert _common.positive_int('9600') == 9600
     for bad in ('0', '-1', '1.5', 'x'):
         with pytest.raises(argparse.ArgumentTypeError):

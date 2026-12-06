@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from types import FrameType
 from typing import TYPE_CHECKING
 
+from ..client._validators import MAX_TIMEOUT
 from ..constants import (
     ENCAPSULATED_INTERFACE_TRANSPORT,
     MASK_WRITE_REGISTER,
@@ -100,6 +101,19 @@ def positive_float(value: str) -> float:
     # "not >": also refuses nan
     if not f_value > 0 or not math.isfinite(f_value) or f_value > MAX_DELAY:
         raise argparse.ArgumentTypeError(f'value must be greater than 0 and at most {MAX_DELAY:.0f} s')
+    return f_value
+
+
+def client_timeout(value: str) -> float:
+    """argparse type: the timeout of a ModbusClient, in s: greater than 0 and less than MAX_TIMEOUT (an hour), checked
+    with the other options, not at the creation of the client."""
+    try:
+        f_value = float(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f'{value!r} is not a number') from None
+    # "not >": also refuses nan
+    if not f_value > 0 or not f_value < MAX_TIMEOUT:
+        raise argparse.ArgumentTypeError(f'value must be greater than 0 and less than {MAX_TIMEOUT:.0f} s')
     return f_value
 
 
