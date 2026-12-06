@@ -181,6 +181,9 @@ Revision history for pyModbusTCP
     - tools/check_updates.sh, tools/update_constraints.sh: PyPI only (no configuration file of pip, PIP_CONFIG_FILE
       set to os.devnull, no index variable, uv --no-config): an index of the configuration (piwheels in the
       /etc/pip.conf of Raspberry Pi OS) has no upload time for --uploaded-prior-to.
+    - tools/build_docs.sh: OUT_DIR (removed before the build) must be new, empty or an output of the script (its
+      marker file .pymodbustcp-docs, or the .buildinfo of Sphinx), never the project or one of its parents: -o docs,
+      -o . or -o ~ by mistake are refused before any step, instead of rm -rf.
     - tools/build_docs.sh: Python 3.13 or later (Sphinx 9.2 needs it, like Read the Docs), was 3.12.
     - constants: READ_DEVICE_ID_BASIC, READ_DEVICE_ID_REGULAR, READ_DEVICE_ID_EXTENDED, READ_DEVICE_ID_SPECIFIC (and
       READ_DEVICE_ID_CODES), the Read Device ID codes of read_device_identification(read_code=...) instead of the
