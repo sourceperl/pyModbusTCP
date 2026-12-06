@@ -359,6 +359,15 @@ def _checked_size(value: object, name: str) -> int:
     return value
 
 
+def _checked_count(value: object, name: str) -> int:
+    """A bound of the notification queue: an int from 1."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise TypeError(f'{name} must be an int')
+    if value < 1:
+        raise ValueError(f'{name} must be at least 1')
+    return value
+
+
 def _checked_addresses(value: object, space: Space) -> range:
     """The addresses of a space: a number of addresses from 0 (int), or a range of addresses in 0 to 65535."""
     if isinstance(value, range):
@@ -378,24 +387,89 @@ class MemoryStore(DataStore):
     be computed at each access (see map()), even out of the addresses of its space.
     """
 
-    #: max number of change events waiting for the threaded listeners: a slow listener can't make the memory grow
-    #: without limit (with clients that write faster than it), the events that don't fit are dropped and logged
-    notify_queue_size: int = 10_000
-    #: max number of values (ChangeEvent.size, of all these events together) waiting for the threaded listeners: an
-    #: event holds up to 1968 values (a write of coils), so the number of events alone doesn't bound the memory. An
-    #: event that doesn't fit is dropped and logged, like above; an event larger than this limit is only queued when
-    #: nothing else waits
-    notify_queue_values: int = 200_000
-    #: max time (s) that a client request waits for the lock of the store, None (default) to wait without limit. A
-    #: transaction holds the lock of the whole store (every space, every client): a mapped function or a check that
-    #: blocks (a device that doesn't answer) would make every request of every client wait with it, the server would
-    #: answer nothing. With a limit, a request that can't get the lock in time gets exception 0x06 (slave device busy)
-    #: at once, logged. The application (store.app) always waits. Only a limit: the transaction that blocks still holds
-    #: the lock, until its function returns
-    lock_timeout: float | None = None
-    #: a transaction that holds the lock of the store this time (s) or more is logged (a warning, one message per 10 s
-    #: at most): a mapped function or a check too slow, which delays every other request
-    slow_transaction: float = 1.0
+    # defaults of the settings below (properties, checked when set)
+    _notify_queue_size: int = 10_000
+    _notify_queue_values: int = 200_000
+    _lock_timeout: float | None = None
+    _slow_transaction: float = 1.0
+
+    @property
+    def notify_queue_size(self) -> int:
+        """Max number of change events waiting for the threaded listeners (default 10000): a slow listener can't
+        make the memory grow without limit (with clients that write faster than it), the events that don't fit are
+        dropped and logged. An int from 1: the queue of the threaded listeners is created at the first
+        subscribe(..., threaded=True), with the value set at that time.
+
+        :raises TypeError: if not an int
+        :raises ValueError: if less than 1 (0 would be a queue without limit)
+        """
+        return self._notify_queue_size
+
+    @notify_queue_size.setter
+    def notify_queue_size(self, value: int) -> None:
+        self._notify_queue_size = _checked_count(value, 'notify_queue_size')
+
+    @property
+    def notify_queue_values(self) -> int:
+        """Max number of values (ChangeEvent.size, of all these events together) waiting for the threaded listeners
+        (default 200000): an event holds up to 1968 values (a write of coils), so the number of events alone doesn't
+        bound the memory. An event that doesn't fit is dropped and logged, like above; an event larger than this
+        limit is only queued when nothing else waits. An int from 1, applied at once.
+
+        :raises TypeError: if not an int
+        :raises ValueError: if less than 1
+        """
+        return self._notify_queue_values
+
+    @notify_queue_values.setter
+    def notify_queue_values(self, value: int) -> None:
+        self._notify_queue_values = _checked_count(value, 'notify_queue_values')
+
+    @property
+    def lock_timeout(self) -> float | None:
+        """Max time (s) that a client request waits for the lock of the store, None (default) to wait without limit.
+
+        A transaction holds the lock of the whole store (every space, every client): a mapped function or a check
+        that blocks (a device that doesn't answer) would make every request of every client wait with it, the server
+        would answer nothing. With a limit, a request that can't get the lock in time gets exception 0x06 (slave
+        device busy) at once, logged. The application (store.app) always waits. Only a limit: the transaction that
+        blocks still holds the lock, until its function returns. A number from 0 (a single try) to
+        threading.TIMEOUT_MAX, or None.
+
+        :raises TypeError: if not a number or None
+        :raises ValueError: if negative, NaN or over threading.TIMEOUT_MAX
+        """
+        return self._lock_timeout
+
+    @lock_timeout.setter
+    def lock_timeout(self, value: float | None) -> None:
+        if value is not None:
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise TypeError('lock_timeout must be a number or None')
+            if not 0 <= value <= threading.TIMEOUT_MAX:  # NaN fails too
+                raise ValueError(f'lock_timeout must be between 0 and {threading.TIMEOUT_MAX:g} s '
+                                 '(threading.TIMEOUT_MAX), or None to wait without limit')
+            value = float(value)
+        self._lock_timeout = value
+
+    @property
+    def slow_transaction(self) -> float:
+        """A transaction that holds the lock of the store this time (s) or more is logged (default 1.0; a warning,
+        one message per 10 s at most): a mapped function or a check too slow, which delays every other request.
+        A number greater than 0 (math.inf: never logged).
+
+        :raises TypeError: if not a number
+        :raises ValueError: if 0 or less, or NaN
+        """
+        return self._slow_transaction
+
+    @slow_transaction.setter
+    def slow_transaction(self, value: float) -> None:
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise TypeError('slow_transaction must be a number')
+        if not value > 0:  # NaN fails too
+            raise ValueError('slow_transaction must be greater than 0 (math.inf to never log)')
+        self._slow_transaction = float(value)
 
     def __init__(self, size: int = 0x10000, *, coils: int | range | None = None,
                  discrete_inputs: int | range | None = None, holding_registers: int | range | None = None,
@@ -506,7 +580,7 @@ class MemoryStore(DataStore):
         timeout = self.lock_timeout
         if ctx is None or timeout is None:
             self._lock.acquire()
-        elif not self._lock.acquire(timeout=max(timeout, 0.0)):
+        elif not self._lock.acquire(timeout=timeout):
             # read without the lock: the transaction that holds it can end meanwhile (only a log)
             held, holder = time.monotonic() - self._locked_at, self._locked_by
             self._busy_log.event('Store busy: %(count)d request(s) refused (exception 0x06) after %(timeout)g s '

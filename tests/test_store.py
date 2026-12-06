@@ -1080,6 +1080,78 @@ class TestFunctionRegistry(ServerTestCase):
                 ModbusServer(**kwargs)
 
 
+class TestStoreSettings(unittest.TestCase):
+    """The settings of MemoryStore are checked when set, like the ones of ModbusServer: a wrong value can't make
+    every request fail later (a lock_timeout over threading.TIMEOUT_MAX raised OverflowError at each request, every
+    client got exception 0x04) or remove a bound (a notify_queue_size of 0 is a queue without limit)."""
+
+    def test_defaults(self) -> None:
+        store = MemoryStore(1)
+        self.assertEqual((store.notify_queue_size, store.notify_queue_values), (10_000, 200_000))
+        self.assertIsNone(store.lock_timeout)
+        self.assertEqual(store.slow_transaction, 1.0)
+
+    def test_valid_values(self) -> None:
+        store = MemoryStore(1)
+        store.lock_timeout = 2
+        self.assertEqual(store.lock_timeout, 2.0)
+        self.assertIsInstance(store.lock_timeout, float)
+        store.lock_timeout = 0
+        store.lock_timeout = threading.TIMEOUT_MAX
+        store.lock_timeout = None
+        self.assertIsNone(store.lock_timeout)
+        store.slow_transaction = 0.5
+        store.slow_transaction = float('inf')
+        store.notify_queue_size = 1
+        store.notify_queue_values = 1
+        self.assertEqual((store.notify_queue_size, store.notify_queue_values), (1, 1))
+        # an instance setting never changes the other stores
+        self.assertEqual(MemoryStore(1).notify_queue_size, 10_000)
+
+    def test_invalid_values(self) -> None:
+        cases: list[tuple[str, Any, type[Exception]]] = [
+            ('lock_timeout', threading.TIMEOUT_MAX * 2, ValueError),
+            ('lock_timeout', 1e300, ValueError),
+            ('lock_timeout', float('inf'), ValueError),
+            ('lock_timeout', float('nan'), ValueError),
+            ('lock_timeout', -0.1, ValueError),
+            ('lock_timeout', '5', TypeError),
+            ('lock_timeout', True, TypeError),
+            ('slow_transaction', 0, ValueError),
+            ('slow_transaction', -1.0, ValueError),
+            ('slow_transaction', float('nan'), ValueError),
+            ('slow_transaction', None, TypeError),
+            ('slow_transaction', '1', TypeError),
+            ('notify_queue_size', 0, ValueError),
+            ('notify_queue_size', -1, ValueError),
+            ('notify_queue_size', 10.0, TypeError),
+            ('notify_queue_size', True, TypeError),
+            ('notify_queue_values', 0, ValueError),
+            ('notify_queue_values', None, TypeError),
+        ]
+        for name, value, error in cases:
+            with self.subTest(name=name, value=value):
+                store = MemoryStore(1)
+                before = getattr(store, name)
+                with self.assertRaises(error):
+                    setattr(store, name, value)
+                self.assertEqual(getattr(store, name), before)
+
+    def test_server_still_answers(self) -> None:
+        """The case of the audit: a refused lock_timeout leaves the server answering."""
+        store = MemoryStore(10)
+        with self.assertRaises(ValueError):
+            store.lock_timeout = 1e12
+        server = ModbusServer('127.0.0.1', 0, no_block=True, store=store)
+        host, port = server.start()
+        try:
+            client = ModbusClient(host, port, timeout=5.0)
+            self.assertEqual(client.read_holding_registers(0, 1), [0])
+            client.close()
+        finally:
+            server.stop()
+
+
 class TestNotifyQueueBound(unittest.TestCase):
     def test_slow_threaded_listener(self) -> None:
         """The events over notify_queue_size are dropped and logged, the writes are never blocked."""

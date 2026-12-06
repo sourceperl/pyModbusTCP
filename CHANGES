@@ -163,6 +163,11 @@ Revision history for pyModbusTCP
       lock_timeout (default None, no limit) bounds the wait of a client request for the lock, exception 0x06 (slave
       device busy) beyond, logged: a mapped function or a check that blocks no longer makes the whole server mute
       without a trace. Server guide: never wait for a device in a mapped function (poll it in a thread).
+    - server, MemoryStore: notify_queue_size, notify_queue_values, lock_timeout and slow_transaction are properties,
+      checked when set (TypeError or ValueError, nothing changed), like the settings of ModbusServer: a lock_timeout
+      over threading.TIMEOUT_MAX (or not a number) made every request of every client fail with exception 0x04, a
+      notify_queue_size of 0 made the queue of the threaded listeners unbounded. A negative lock_timeout is refused
+      (it was taken for 0).
     - docs: a custom function opens its transactions with req.transaction(): req.store.transaction() and
       req.store.app are the access of the application, never checked by the wrappers (server guide, SECURITY.md,
       docstring of Request).
