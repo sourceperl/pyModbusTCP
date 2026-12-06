@@ -27,6 +27,7 @@ USAGE
 -----
 $ mbtcp-server                                       # localhost, port 502 (Linux: the capability, see above)
 $ mbtcp-server -p 5020                               # a port that needs no privilege
+$ mbtcp-server -p 0                                  # a free port chosen by the system (see "Listening on" in the log)
 $ mbtcp-server -H 192.168.1.10 -A 192.168.1.0/24 --read-only --log-changes
 """
 
@@ -44,11 +45,11 @@ from ._common import (
     check_listen_args,
     ip_or_network,
     is_permission_error,
+    listen_port,
     positive_float,
     positive_int,
     setup_logging,
     stop_on_sigterm,
-    tcp_port,
 )
 
 logger = logging.getLogger('mbtcp-server')
@@ -90,8 +91,9 @@ def build_parser() -> argparse.ArgumentParser:
                                      epilog='Port 502 without root: ' + PORT_502_HELP)
     parser.add_argument('-H', '--host', default='localhost',
                         help='listen address (default: localhost), 0.0.0.0 for every IPv4 interface')
-    parser.add_argument('-p', '--port', type=tcp_port, default=DEFAULT_PORT,
-                        help=f'TCP port (default: {DEFAULT_PORT})')
+    parser.add_argument('-p', '--port', type=listen_port, default=DEFAULT_PORT,
+                        help=f'TCP port, 0 for a free port chosen by the system, given by the "Listening on" log '
+                             f'(default: {DEFAULT_PORT})')
     parser.add_argument('-6', '--ipv6', action='store_true', help='use IPv6 (like -6 -H ::1)')
     parser.add_argument('--dual-stack', action='store_true', help=DUAL_STACK_HELP)
     parser.add_argument('-A', '--allow', action='append', type=ip_or_network, metavar='IP_OR_NETWORK',
@@ -130,7 +132,7 @@ def serve(server: ModbusServer, args: argparse.Namespace) -> int:
         except ModbusServer.NetworkError as e:
             # the message gives the address, the reason and the way out (see listen_error_text())
             logger.critical('%s', e)
-            if is_permission_error(e) and args.port < 1024:
+            if is_permission_error(e) and 0 < args.port < 1024:
                 logger.critical('Port %d is privileged: %s', args.port, PORT_502_HELP)
             return 2
         except KeyboardInterrupt:

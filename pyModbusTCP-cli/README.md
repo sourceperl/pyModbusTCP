@@ -44,6 +44,8 @@ python -m pyModbusTCP.tools rtu-scan --help
 ```bash
 # server on localhost:5020, log the writes of the clients (the default port 502 needs a privilege on Linux)
 mbtcp-server -p 5020 --log-changes
+# or on a free port chosen by the system, given by the log: "Listening on 127.0.0.1:PORT"
+mbtcp-server -p 0
 
 # read 4 holding registers from address 0, write some values
 mbtcp-client -p 5020 read-holding 0 -n 4

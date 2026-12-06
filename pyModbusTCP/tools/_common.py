@@ -82,13 +82,26 @@ def ip_or_network(value: str) -> str:
 
 def tcp_port(value: str) -> int:
     """argparse type: a TCP port number (1 to 65535)."""
-    try:
-        port = int(value)
-    except ValueError:
-        raise argparse.ArgumentTypeError(f'{value!r} is not a port number') from None
+    port = _port_number(value)
     if not 1 <= port <= 65535:
         raise argparse.ArgumentTypeError('port must be between 1 and 65535')
     return port
+
+
+def listen_port(value: str) -> int:
+    """argparse type: the TCP port of a server, 1 to 65535, or 0 for a free port chosen by the system (the log of
+    ModbusServer.start() gives it: "Listening on host:port")."""
+    port = _port_number(value)
+    if not 0 <= port <= 65535:
+        raise argparse.ArgumentTypeError('port must be between 0 (a free port chosen by the system) and 65535')
+    return port
+
+
+def _port_number(value: str) -> int:
+    try:
+        return int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f'{value!r} is not a port number') from None
 
 
 # upper bound of the delays given on the command line (timeouts, intervals): one day, far above any useful value, but

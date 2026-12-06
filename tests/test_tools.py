@@ -335,11 +335,20 @@ def test_client_values() -> None:
 
 
 def test_server_command() -> None:
-    """mbtcp-server serves requests, refuses writes in read-only mode and stops cleanly on SIGTERM."""
-    port = free_port()
-    proc = subprocess.Popen([sys.executable, '-m', 'pyModbusTCP.tools.server', '-H', '127.0.0.1', '-p', str(port),
+    """mbtcp-server serves requests, refuses writes in read-only mode and stops cleanly on SIGTERM; -p 0 listens on a
+    free port chosen by the system, given by the "Listening on" log."""
+    proc = subprocess.Popen([sys.executable, '-m', 'pyModbusTCP.tools.server', '-H', '127.0.0.1', '-p', '0',
                              '--read-only'], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    lines = []
     try:
+        assert proc.stdout is not None
+        # the log lines until the one of the port (an end of output: the server failed)
+        for line in proc.stdout:
+            lines.append(line)
+            if 'Listening on 127.0.0.1:' in line:
+                break
+        port = int(lines[-1].rsplit(':', 1)[1])
+        assert port != 0
         c = ModbusClient(host='127.0.0.1', port=port, timeout=2.0)
         deadline = time.monotonic() + 10.0
         regs = None
@@ -355,6 +364,7 @@ def test_server_command() -> None:
         else:
             proc.send_signal(signal.SIGTERM)
         out, _ = proc.communicate(timeout=10)
+    out = ''.join(lines) + out
     if os.name != 'nt':
         assert proc.returncode == 0, out
         assert 'Read-only mode' in out

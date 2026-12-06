@@ -181,6 +181,7 @@ Revision history for pyModbusTCP
     - tools/check_updates.sh, tools/update_constraints.sh: PyPI only (no configuration file of pip, PIP_CONFIG_FILE
       set to os.devnull, no index variable, uv --no-config): an index of the configuration (piwheels in the
       /etc/pip.conf of Raspberry Pi OS) has no upload time for --uploaded-prior-to.
+    - mbtcp-server: -p 0 listens on a free port chosen by the system, given by the "Listening on host:port" log.
     - constants: the max quantities of a request (MAX_READ_BITS, MAX_READ_REGS, MAX_WRITE_BITS, MAX_WRITE_REGS,
       MAX_WRITE_READ_REGS) and BROADCAST_FUNCTION_CODES, defined once for the client, the server and the tools (they
       were repeated under other names, or as literal values).
