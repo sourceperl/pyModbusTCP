@@ -2289,6 +2289,15 @@ def test_dispatcher_usage() -> None:
         assert proc.stdout == f'python -m pyModbusTCP.tools (pyModbusTCP) {VERSION}\n'
 
 
+def test_rtu_scan_shell_quote() -> None:
+    from pyModbusTCP.tools.rtu_scan import shell_quote
+    assert shell_quote('/dev/ttyUSB0', windows=False) == '/dev/ttyUSB0'
+    assert shell_quote('/dev/serial/by-id/usb FTDI', windows=False) == "'/dev/serial/by-id/usb FTDI'"
+    assert shell_quote('COM9', windows=True) == 'COM9'
+    assert shell_quote('\\\\.\\COM10', windows=True) == '\\\\.\\COM10'
+    assert shell_quote('C:\\my port', windows=True) == '"C:\\my port"'
+
+
 def test_argparse_types() -> None:
     import argparse
 

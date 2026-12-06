@@ -53,7 +53,10 @@ parameter (or a RS-485 mode refused by the serial driver), 130 interrupted.
 
 import argparse
 import logging
+import os
+import shlex
 import struct
+import subprocess
 import sys
 from dataclasses import dataclass, field
 
@@ -341,7 +344,14 @@ def tcp2rtu_command(args: argparse.Namespace, fmt: SerialFormat) -> str:
         for name in ('rs485_rts_tx', 'rs485_rts_rx', 'rs485_delay_before_tx', 'rs485_delay_before_rx'):
             if getattr(args, name) is not None:
                 options.append(f'--{name.replace("_", "-")} {getattr(args, name)}')
-    return f'mbtcp-tcp2rtu {" ".join(options)} {args.device}'
+    return f'mbtcp-tcp2rtu {" ".join(options)} {shell_quote(args.device)}'
+
+
+def shell_quote(arg: str, windows: bool = os.name == 'nt') -> str:
+    """arg quoted for the shell of the system, so that the printed command can be copied as it is: in double quotes
+    if needed on Windows (cmd.exe, a path like \\\\.\\COM10 stays as it is), with shlex.quote() elsewhere (a path
+    with spaces in single quotes). An arg without special characters (COM9, /dev/ttyUSB0) is unchanged."""
+    return subprocess.list2cmdline([arg]) if windows else shlex.quote(arg)
 
 
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
