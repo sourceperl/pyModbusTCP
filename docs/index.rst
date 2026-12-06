@@ -3,8 +3,9 @@ pyModbusTCP |release|
 
 A simple Modbus/TCP client and server library for Python.
 
-pyModbusTCP is pure Python code, without any extension or dependency outside of the standard library. It runs on
-Python 3.10 to 3.14, on Linux, macOS and Windows.
+pyModbusTCP is pure Python code, without any extension. The library (client, server, codec) only needs the standard
+library; the serial tools (gateways TCP/RTU and RTU scanner) need pyserial, an optional dependency (extra
+``serial``). It runs on Python 3.10 to 3.14, on Linux, macOS and Windows.
 
 - :doc:`ModbusClient <guide/client>`: read and write the data of a Modbus/TCP server (PLC, gateway, smart meter...).
 - :doc:`ModbusServer <guide/server>`: expose the data of an application to Modbus/TCP clients (SCADA, HMI...).

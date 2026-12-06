@@ -12,7 +12,7 @@ Install pyModbusTCP from PyPI in a virtual environment:
     source venv/bin/activate        # on Windows: venv\Scripts\activate
     pip install pyModbusTCP
 
-The library has no dependency. Two optional extras add the :doc:`command line tools <../guide/tools>`:
+The library only needs the standard library. Two optional extras add the :doc:`command line tools <../guide/tools>`:
 
 .. code-block:: bash
 

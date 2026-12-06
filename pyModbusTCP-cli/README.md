@@ -12,7 +12,7 @@ Command line tools built on [pyModbusTCP](https://github.com/sourceperl/pyModbus
 
 The code of the tools is in the pyModbusTCP library (module `pyModbusTCP.tools`). This package contains no code:
 it only adds the commands to the PATH, with pyserial for the serial tools. So a plain `pip install pyModbusTCP` puts no
-command in the PATH and installs no dependency.
+command in the PATH and installs no dependency (the serial tools then need `pip install "pyModbusTCP[serial]"`).
 
 ## Install
 

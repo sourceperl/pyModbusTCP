@@ -181,6 +181,8 @@ Revision history for pyModbusTCP
     - tools/check_updates.sh, tools/update_constraints.sh: PyPI only (no configuration file of pip, PIP_CONFIG_FILE
       set to os.devnull, no index variable, uv --no-config): an index of the configuration (piwheels in the
       /etc/pip.conf of Raspberry Pi OS) has no upload time for --uploaded-prior-to.
+    - docs (README, index, quickstart): the library only needs the standard library, the serial tools need pyserial
+      (extra serial), not "no dependency" for the whole package.
     - docs (port 502 without root): the capability on the three interpreters of the venv (python, python3,
       python3.x: three files with --copies), not only python3: the mbtcp-* commands run the one of their first line,
       python3.x when installed by venv/bin/pip, python by venv/bin/python -m pip.
