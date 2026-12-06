@@ -2,7 +2,9 @@
 # - the actions of the workflows (.github/workflows/), pinned by commit SHA: the new SHA and its version in the comment
 # - the Python tools of the CI (requirements/ci.txt), of the dev venv (requirements/dev.txt) and of the
 #   docs (docs/requirements.txt, also used by Read the Docs), pinned by exact version
-# A new release is proposed only 7 days after its publication (cooldown).
+# A new release is proposed only 7 days after its publication (cooldown). The transitive dependencies of the Python
+# tools (requirements/constraints.txt) are pinned too, by tools/update_constraints.sh, with the same 7 days: after a
+# pull request that updates a tool, run it on the branch of the pull request and push the new constraints with it.
 version: 2
 updates:
   - package-ecosystem: github-actions

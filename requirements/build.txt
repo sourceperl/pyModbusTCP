@@ -5,8 +5,8 @@
 # The tests, the linters and twine run in other jobs, which never touch these files (see release.yml).
 #
 # No hash pinning (--require-hashes): an exact version on PyPI can't be replaced (a file of a release can never be
-# uploaded again), and Dependabot (.github/dependabot.yml) proposes a new version only once it is 7 days old, a new
-# major version 30 days old (a compromised release is usually found and removed before). Update these pins together
+# uploaded again), and Dependabot (.github/dependabot.yml) proposes a new version only once it is 7 days old (a
+# compromised release is usually found and removed before). Update these pins together
 # (a new hatchling may need a new packaging): pip install --uploaded-prior-to P7D build hatchling, then pip freeze.
 # The CI tests the package with the same build tools (requirements/ci.txt includes this file).
 
