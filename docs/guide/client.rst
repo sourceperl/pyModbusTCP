@@ -108,15 +108,15 @@ a request fails on timeout.
 
 To retry a failed connection (a server that restarts, a link that comes back), set
 :attr:`~.ModbusClient.connect_retries`: after a failed connect, up to this number of new attempts are made, the first
-one after about :attr:`~.ModbusClient.connect_retry_delay` seconds, the delay doubled at each next one (up to 60 s,
-with a random jitter so that many clients don't retry in sync). This applies to :meth:`~.ModbusClient.open` and to
+one after :attr:`~.ModbusClient.connect_retry_delay` seconds at most, the delay doubled at each next one (up to
+60 s). Each wait is a random value between half and all of this delay, so that many clients don't retry in sync. This applies to :meth:`~.ModbusClient.open` and to
 the connections opened by ``auto_open``. An unknown host name is not retried. Only the connection is retried, not a
 failed request (apart from the single new send above, for a request that never reached the server): a write sent
 twice could be executed twice, the application decides what to do on a request error.
 
 .. code-block:: python
 
-    # up to 5 retries, after ~0.5 s, ~1 s, ~2 s, ~4 s and ~8 s
+    # up to 5 retries, after 0.25 to 0.5 s, then 0.5 to 1 s, 1 to 2 s, 2 to 4 s and 4 to 8 s
     c = ModbusClient(host='localhost', connect_retries=5, connect_retry_delay=0.5)
 
 While it retries, the call blocks: keep ``connect_retries`` low in a loop that must stay responsive.

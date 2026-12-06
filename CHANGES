@@ -181,6 +181,9 @@ Revision history for pyModbusTCP
     - tools/check_updates.sh, tools/update_constraints.sh: PyPI only (no configuration file of pip, PIP_CONFIG_FILE
       set to os.devnull, no index variable, uv --no-config): an index of the configuration (piwheels in the
       /etc/pip.conf of Raspberry Pi OS) has no upload time for --uploaded-prior-to.
+    - docs: mbtcp-client messages name -T/-B (the byte order option is -B since -b went), the memory of the queue of
+      the threaded listeners is about 15 MB at most (server guide, like SECURITY.md), the connect retries wait a
+      random time between half and all of the delay (client guide, docstring), comments of server/_transport.py.
     - examples: every server example takes -6/--ipv6 and --dual-stack (with -6 --host ::), like server_guard.py and
       mbtcp-server; a wrong combination of the options is an argument error, never a traceback.
     - utils: word_list_to_long() checks its words (0 to 65535: 0x10000 gave a value of more than 32 bits),

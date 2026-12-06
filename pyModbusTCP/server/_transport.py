@@ -112,7 +112,8 @@ class CustomThreadingTCPServer(ThreadingTCPServer):
     request_queue_size: int = 128
     # IPv6 socket: also accept the IPv4 clients (False: IPv6 clients only, on every system, see server_bind())
     dual_stack: bool = False
-    # these 5 settings are set by ModbusServer.start(), then updated by its setters (see ModbusServer.__init__())
+    # these 5 settings, allowed_networks and ipv6_host_prefix (a property, see below) are set by ModbusServer.start(),
+    # then updated by its setters (see ModbusServer.__init__())
     max_connections: int | None = None
     # with max_connections reached, close the most idle session for a new client instead of refusing it
     evict_idle: bool = False
@@ -475,8 +476,8 @@ class ModbusRequestHandler(BaseRequestHandler):
         self.request.settimeout(self._SOCKET_TIMEOUT)
 
     def handle(self) -> None:
-        # try/except: end current thread on ModbusServer._InternalError, OSError or socket.error
-        # this also close the current TCP session associated with it
+        # try/except: end the thread of the session on an Error of the server (errors.Error, like a NetworkError) or an
+        # OSError of its socket, which also closes the TCP session
         session_data = SessionData()
         # the server that created this handler (BaseRequestHandler.server is typed BaseServer)
         server = cast(CustomThreadingTCPServer, self.server)

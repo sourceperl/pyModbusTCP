@@ -62,7 +62,7 @@ class ModbusClient(ClientFunctionsMixin, ClientTransportMixin):
             single new send of a request that never reached the server, see the client guide)
         :type connect_retries: int
         :param connect_retry_delay: base delay in seconds before the first connect retry (default 0.5), doubled at
-            each next retry (exponential backoff, capped at 60 s, with a random jitter)
+            each next retry (exponential backoff, capped at 60 s); each wait is random, between half and all of it
         :type connect_retry_delay: float
         :param tcp_no_delay: set the TCP_NODELAY option on the connection: disable Nagle's algorithm (True by default)
         :type tcp_no_delay: bool

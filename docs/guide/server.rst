@@ -195,7 +195,7 @@ reads them.
   ``subscribe(..., threaded=True)``, it runs in a thread of the store, one event at a time, in the order of the
   commits, and never delays the clients. The
   events wait in a bounded queue (``MemoryStore.notify_queue_size``, 10000 events, and
-  ``MemoryStore.notify_queue_values``, 200000 values written for all of them, a few MB): if the listener can't keep up,
+  ``MemoryStore.notify_queue_values``, 200000 values written for all of them, about 15 MB at most): if the listener can't keep up,
   the events that don't fit are dropped, with a warning in the log (at most one per 10 s, with the count).
 - The listener runs without the lock: it can use the store (like writing an acknowledge). The value it writes is not in
   the response of the request that triggered it.

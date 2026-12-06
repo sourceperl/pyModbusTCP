@@ -271,7 +271,7 @@ def to_signed(value: int) -> int:
 
 
 def codec_of(args: argparse.Namespace) -> Codec | None:
-    """The codec of the values with -T/-b (set by check_args()), None for the 16 bits registers."""
+    """The codec of the values with -T/-B (set by check_args()), None for the 16 bits registers."""
     codec: Codec | None = getattr(args, 'codec', None)
     return codec
 
@@ -881,7 +881,7 @@ def run_command(client: ModbusClient, args: argparse.Namespace, out: Output | No
 
 def check_args(args: argparse.Namespace) -> None:
     """The commands on registers: check the options and the values before any request, with a clear message (exit
-    status 2 and the usage of the command), set args.codec (with -T/-b) and args.registers (the registers to write).
+    status 2 and the usage of the command), set args.codec (with -T/-B) and args.registers (the registers to write).
     """
     parser: argparse.ArgumentParser | None = getattr(args, 'command_parser', None)
     if parser is None:
@@ -889,7 +889,7 @@ def check_args(args: argparse.Namespace) -> None:
     args.codec = None
     if args.type is not None or args.byte_order is not None:
         if getattr(args, 'signed', False):
-            parser.error('--signed cannot be used with -T/-b: use -T int16')
+            parser.error('--signed cannot be used with -T/-B: use -T int16')
         args.codec = Codec(DataType(args.type or 'uint16'), ByteOrder(args.byte_order or 'ABCD'))
     codec: Codec | None = args.codec
     step = 1 if codec is None else codec.words
