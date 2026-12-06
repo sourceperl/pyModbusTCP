@@ -1330,11 +1330,17 @@ class TestReadDeviceIdentification(unittest.TestCase):
         self.assertEqual(self.objects('2b 0e 03 80'), ([0x80, 0x82], 0, 0))
         self.assertEqual(self.objects('2b 0e 03 82'), ([0x82], 0, 0))
 
+    def test_stream_access_cumulative(self) -> None:
+        """The levels are cumulative, as in the spec: regular includes basic, extended includes both."""
+        self.assertEqual(self.objects('2b 0e 02 00'), ([0, 1, 2, 3, 4, 5, 6], 0, 0))
+        self.assertEqual(self.objects('2b 0e 03 00'), ([0, 1, 2, 3, 4, 5, 6, 0x80, 0x82], 0, 0))
+        self.assertEqual(self.objects('2b 0e 03 05'), ([5, 6, 0x80, 0x82], 0, 0))
+
     def test_stream_access_restart(self) -> None:
-        """An object id that isn't a known object of the requested category: the stream restarts at its first one."""
+        """An object id that isn't a known object of the requested level: the stream restarts at object 0 (spec)."""
         for pdu, ids in (('2b 0e 01 05', [0, 1, 2]), ('2b 0e 01 ff', [0, 1, 2]),
-                         ('2b 0e 02 00', [3, 4, 5, 6]), ('2b 0e 02 50', [3, 4, 5, 6]),
-                         ('2b 0e 03 00', [0x80, 0x82]), ('2b 0e 03 81', [0x80, 0x82])):
+                         ('2b 0e 02 50', [0, 1, 2, 3, 4, 5, 6]), ('2b 0e 02 80', [0, 1, 2, 3, 4, 5, 6]),
+                         ('2b 0e 03 81', [0, 1, 2, 3, 4, 5, 6, 0x80, 0x82])):
             with self.subTest(pdu):
                 self.assertEqual(self.objects(pdu), (ids, 0, 0))
 
@@ -1342,7 +1348,7 @@ class TestReadDeviceIdentification(unittest.TestCase):
         """A stream that doesn't fit in a response is continued with the next object id given by the server."""
         self.device_id[0x81] = b'a' * 200
         self.device_id[0x82] = b'b' * 200
-        self.assertEqual(self.objects('2b 0e 03 00'), ([0x80, 0x81], 0xff, 0x82))
+        self.assertEqual(self.objects('2b 0e 03 80'), ([0x80, 0x81], 0xff, 0x82))
         self.assertEqual(self.objects('2b 0e 03 82'), ([0x82], 0, 0))
 
     def test_individual_access(self) -> None:

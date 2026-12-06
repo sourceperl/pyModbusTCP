@@ -240,7 +240,8 @@ class ClientFunctionsMixin:
 
         :param read_code: read device id code, a constant of pyModbusTCP.constants: READ_DEVICE_ID_BASIC (1, the
             default), READ_DEVICE_ID_REGULAR (2) or READ_DEVICE_ID_EXTENDED (3) for a stream access to the objects of
-            a category, READ_DEVICE_ID_SPECIFIC (4) for one specific object (individual access)
+            a level (each one includes the previous ones: basic 0x00-0x02, regular 0x00-0x7F, extended 0x00-0xFF),
+            READ_DEVICE_ID_SPECIFIC (4) for one specific object (individual access)
         :type read_code: int
         :param object_id: object id of the first object to obtain (default is 0)
         :type object_id: int

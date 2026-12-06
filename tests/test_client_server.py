@@ -419,13 +419,18 @@ class TestClientServer(unittest.TestCase):
             self.assertEqual(len(dev_id_resp.objects_by_id), 1)
             self.assertEqual(dev_id_resp.vendor_url, vendor_url)
             self.assertEqual(dev_id_resp.objects_by_id.get(3), vendor_url)
-        # the stream access of each category, by its constant: the objects of the category only (0x03 to 0x06
-        # always exist, empty by default)
+        # the stream access of each level, by its constant: cumulative levels, as in the spec (0x03 to 0x06 always
+        # exist, empty by default); from an unknown object (or out of the level), restart at object 0
         self.server.device_id[0x80] = b'private'
-        for read_code, ids in ((READ_DEVICE_ID_BASIC, {0, 1, 2}), (READ_DEVICE_ID_REGULAR, {3, 4, 5, 6}),
-                               (READ_DEVICE_ID_EXTENDED, {0x80})):
-            with self.subTest(read_code=read_code):
-                dev_id_resp = self.client.read_device_identification(read_code)
+        for read_code, object_id, ids in ((READ_DEVICE_ID_BASIC, 0, {0, 1, 2}),
+                                          (READ_DEVICE_ID_REGULAR, 0, {0, 1, 2, 3, 4, 5, 6}),
+                                          (READ_DEVICE_ID_REGULAR, 4, {4, 5, 6}),
+                                          (READ_DEVICE_ID_EXTENDED, 0, {0, 1, 2, 3, 4, 5, 6, 0x80}),
+                                          (READ_DEVICE_ID_EXTENDED, 0x80, {0x80}),
+                                          (READ_DEVICE_ID_REGULAR, 0x42, {0, 1, 2, 3, 4, 5, 6}),
+                                          (READ_DEVICE_ID_BASIC, 3, {0, 1, 2})):
+            with self.subTest(read_code=read_code, object_id=object_id):
+                dev_id_resp = self.client.read_device_identification(read_code, object_id)
                 assert dev_id_resp is not None
                 self.assertEqual(set(dev_id_resp.objects_by_id), ids)
         # restore default configuration

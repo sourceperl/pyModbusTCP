@@ -37,8 +37,9 @@ READ_FUNCTION_CODES = (READ_COILS, READ_DISCRETE_INPUTS, READ_HOLDING_REGISTERS,
                        ENCAPSULATED_INTERFACE_TRANSPORT)
 # MEI type
 MEI_TYPE_READ_DEVICE_ID = 0x0E
-# Read Device ID codes of the read device identification (0x2B/0x0E): stream access to the objects of a category, or
-# one specific object (individual access)
+# Read Device ID codes of the read device identification (0x2B/0x0E): stream access to the objects of a level (basic
+# 0x00-0x02, regular 0x00-0x7F, extended 0x00-0xFF: each level includes the previous ones), or one specific object
+# (individual access)
 READ_DEVICE_ID_BASIC = 0x01
 READ_DEVICE_ID_REGULAR = 0x02
 READ_DEVICE_ID_EXTENDED = 0x03

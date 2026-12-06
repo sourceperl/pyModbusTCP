@@ -223,9 +223,9 @@ def write_read_multiple_registers(req: Request) -> bytes:
     return req.reply(f'>B{read_quantity}H', read_quantity * 2, *read_words_l)
 
 
-# read device identification, stream access: ReadDevId code -> (first, last) object id of its category
-_DEVICE_ID_STREAM_RANGES = {READ_DEVICE_ID_BASIC: (0x00, 0x02), READ_DEVICE_ID_REGULAR: (0x03, 0x7f),
-                            READ_DEVICE_ID_EXTENDED: (0x80, 0xff)}
+# read device identification, stream access: ReadDevId code -> last object id. The categories are cumulative, as in
+# the spec ("in addition to"): regular is the basic and the regular objects (0x00 to 0x7F), extended all of them
+_DEVICE_ID_STREAM_LAST_ID = {READ_DEVICE_ID_BASIC: 0x02, READ_DEVICE_ID_REGULAR: 0x7f, READ_DEVICE_ID_EXTENDED: 0xff}
 
 
 def encapsulated_interface_transport(req: Request) -> bytes:
@@ -252,11 +252,11 @@ def encapsulated_interface_transport(req: Request) -> bytes:
         objects = device_id.items(start=object_id, end=object_id)
     else:
         # stream access: basic, regular or extended objects (READ_DEVICE_ID_BASIC, _REGULAR, _EXTENDED)
-        first_id, last_id = _DEVICE_ID_STREAM_RANGES[device_id_code]
-        # an object id that is not a known object of the category: restart at its first object (as the spec
-        # requires for object 0)
-        if not (first_id <= object_id <= last_id and object_id in device_id):
-            object_id = first_id
+        last_id = _DEVICE_ID_STREAM_LAST_ID[device_id_code]
+        # an object id that doesn't match a known object of the requested level: the spec answers "as if object 0
+        # were pointed out (restart at the beginning)"
+        if not (object_id <= last_id and object_id in device_id):
+            object_id = 0
         objects = device_id.items(start=object_id, end=last_id)
     conformity_level = device_id.conformity_level
     more_follows = 0

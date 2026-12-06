@@ -531,7 +531,9 @@ Every object of the device identification can be read by any client: don't publi
 Without a ``device_id``, the server doesn't support this function: a read device identification gets the exception
 0x01 (illegal function), like the other MEI types of the function 0x2B. An unknown read device id code gets 0x03
 (illegal data value), an unknown object in an individual access (read device id code 4) gets 0x02 (illegal data
-address), a stream access (codes 1 to 3) from an unknown object starts at the first object of its category.
+address), a stream access (codes 1 to 3) from an unknown object restarts at object 0, as the spec requires. The stream levels are
+cumulative, as in the spec: code 1 reads the basic objects (0x00 to 0x02), code 2 the basic and the regular ones (0x00
+to 0x7F), code 3 all of them (0x00 to 0xFF).
 
 Logs
 ----

@@ -106,10 +106,10 @@ The Read Device ID code of the read device identification (0x2B/0x0E): the ``rea
      - Stream access to the basic objects (0x00 to 0x02: vendor name, product code, revision)
    * - ``READ_DEVICE_ID_REGULAR``
      - 0x02
-     - Stream access to the regular objects (0x03 to 0x7F)
+     - Stream access to the basic and the regular objects (0x00 to 0x7F)
    * - ``READ_DEVICE_ID_EXTENDED``
      - 0x03
-     - Stream access to the extended objects (0x80 to 0xFF)
+     - Stream access to all the objects: basic, regular and extended (0x00 to 0xFF)
    * - ``READ_DEVICE_ID_SPECIFIC``
      - 0x04
      - Individual access to one specific object (``object_id``)
