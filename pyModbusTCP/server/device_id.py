@@ -35,7 +35,7 @@ class DeviceIdentification:
         :type model_name: bytes
         :param user_application_name: UserApplicationName regular object
         :type user_application_name: bytes
-        :param objects_by_id: Objects values by id as dict example: {42:b'value'} (optional), the name of the client\
+        :param objects_by_id: Objects values by id as dict example: {42:b'value'} (optional), the name of the client
             side (DeviceIdentificationResponse.objects_by_id)
         :type objects_by_id: dict
         :param objects_id: deprecated name of objects_by_id (DeprecationWarning)

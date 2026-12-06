@@ -181,6 +181,8 @@ Revision history for pyModbusTCP
     - tools/check_updates.sh, tools/update_constraints.sh: PyPI only (no configuration file of pip, PIP_CONFIG_FILE
       set to os.devnull, no index variable, uv --no-config): an index of the configuration (piwheels in the
       /etc/pip.conf of Raspberry Pi OS) has no upload time for --uploaded-prior-to.
+    - docstrings: no "\" line continuation in the parameters of ModbusServer, ModbusClient and DeviceIdentification
+      (help() showed runs of spaces); the shell example of the mbtcp-tcp2rtu module docstring shows its "\" again.
     - one description of the library everywhere (pyproject.toml, __description__, README, docs): "A simple
       Modbus/TCP client and server library for Python"; "Modbus" spelled the same in the header of __init__.py.
     - python -m pyModbusTCP.tools without a command prints its usage and the error on stderr (status 2), like

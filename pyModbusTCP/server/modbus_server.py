@@ -85,74 +85,74 @@ class ModbusServer:
         constructor and applies at once to a running server (see each property). host, port, ipv6 and dual_stack
         apply at the next start().
 
-        :param host: hostname or IPv4/IPv6 address to listen on (default is 'localhost'), '0.0.0.0' for every IPv4\
-            interface, '::' with ipv6=True for every IPv6 interface (and the IPv4 ones too with dual_stack=True); an\
-            empty host, or an IPv4 address in a legacy form that bind() reads as another address ('0' is 0.0.0.0,\
-            '192.168.010.1' is 192.168.8.1), is refused (ValueError); a link-local IPv6 address with its interface\
-            only ('fe80::1%eth0': the server only listens on this link); a hostname is resolved by start(), once, and\
-            refused if it resolves to the wildcard address (0.0.0.0 or ::, write it as an IP address to listen on\
+        :param host: hostname or IPv4/IPv6 address to listen on (default is 'localhost'), '0.0.0.0' for every IPv4
+            interface, '::' with ipv6=True for every IPv6 interface (and the IPv4 ones too with dual_stack=True); an
+            empty host, or an IPv4 address in a legacy form that bind() reads as another address ('0' is 0.0.0.0,
+            '192.168.010.1' is 192.168.8.1), is refused (ValueError); a link-local IPv6 address with its interface
+            only ('fe80::1%eth0': the server only listens on this link); a hostname is resolved by start(), once, and
+            refused if it resolves to the wildcard address (0.0.0.0 or ::, write it as an IP address to listen on
             every interface)
         :type host: str
         :param port: TCP port number (default is 502), use 0 to let the OS choose a free port
         :type port: int
         :param no_block: no block mode, i.e. start() will return (default is False)
         :type no_block: bool
-        :param ipv6: use ipv6 stack (default is False). A host given as an IP address of the other IP version is\
+        :param ipv6: use ipv6 stack (default is False). A host given as an IP address of the other IP version is
             refused (ValueError)
         :type ipv6: bool
-        :param dual_stack: with ipv6=True and host '::', also accept the IPv4 clients on the IPv6 socket (every IPv4\
-            and IPv6 interface), given as IPv4-mapped addresses (::ffff:a.b.c.d). ValueError with another host (like\
-            '::1' or 'localhost': no IPv4 client could reach it). Default False: an IPv6 server only\
-            accepts IPv6 clients, on every system (IPV6_V6ONLY is always set, never left to the system default,\
+        :param dual_stack: with ipv6=True and host '::', also accept the IPv4 clients on the IPv6 socket (every IPv4
+            and IPv6 interface), given as IPv4-mapped addresses (::ffff:a.b.c.d). ValueError with another host (like
+            '::1' or 'localhost': no IPv4 client could reach it). Default False: an IPv6 server only
+            accepts IPv6 clients, on every system (IPV6_V6ONLY is always set, never left to the system default,
             which is a dual stack on Linux). ValueError without ipv6=True
         :type dual_stack: bool
-        :param store: the data store of the server (default: a new MemoryStore), or a mapping {unit id: store} to\
+        :param store: the data store of the server (default: a new MemoryStore), or a mapping {unit id: store} to
             simulate several devices (a request for another unit id gets a "gateway path unavailable" exception)
         :type store: DataStore or dict or None
-        :param functions: the function handlers, {function code: handler(request) -> response PDU} (default: a copy\
+        :param functions: the function handlers, {function code: handler(request) -> response PDU} (default: a copy
             of the standard functions, see STANDARD_FUNCTIONS), also available as the functions attribute
         :type functions: dict or None
-        :param fallback: the handler of the requests whose function code has no handler (default: None, an\
+        :param fallback: the handler of the requests whose function code has no handler (default: None, an
             "illegal function" exception), like a gateway that relays every request
         :type fallback: callable or None
         :param device_id: instance of DeviceIdentification class for read device identification request (optional)
         :type device_id: DeviceIdentification
-        :param request_timeout: max time in seconds to receive a whole request (MBAP header and PDU) from its first\
+        :param request_timeout: max time in seconds to receive a whole request (MBAP header and PDU) from its first
             byte (a stalled request), on expiry the client session is closed, None to disable (default is 30.0)
         :type request_timeout: float or None
-        :param idle_timeout: max time in seconds without any request from a client before closing its session,\
+        :param idle_timeout: max time in seconds without any request from a client before closing its session,
             None to disable (default is 300.0)
         :type idle_timeout: float or None
-        :param max_connections: max number of simultaneous client connections, None for no limit (default is 128).\
-            When it's reached, a new client takes the place of the most idle session (see evict_idle), else it's closed\
+        :param max_connections: max number of simultaneous client connections, None for no limit (default is 128).
+            When it's reached, a new client takes the place of the most idle session (see evict_idle), else it's closed
             immediately
         :type max_connections: int or None
-        :param evict_idle: with max_connections reached, close the most idle session for a new client instead of\
-            refusing it: a session without any whole request first (the oldest), else the one with the oldest last\
-            request; never a session processing a request. The limit per host is checked before (a host at its\
+        :param evict_idle: with max_connections reached, close the most idle session for a new client instead of
+            refusing it: a session without any whole request first (the oldest), else the one with the oldest last
+            request; never a session processing a request. The limit per host is checked before (a host at its
             limit is refused). False to refuse the new clients (default is True)
         :type evict_idle: bool
-        :param read_only: refuse the standard write functions (0x05, 0x06, 0x0F, 0x10, 0x15, 0x16 and 0x17) with an\
-            "illegal function" exception, whatever their handler; the fallback handler only gets the read functions\
-            (0x01 to 0x04, 0x2B/0x0E) (default is False). A function added or replaced by the application (see\
-            function()) is not checked: if it writes data, it must test server.read_only itself (and raise\
+        :param read_only: refuse the standard write functions (0x05, 0x06, 0x0F, 0x10, 0x15, 0x16 and 0x17) with an
+            "illegal function" exception, whatever their handler; the fallback handler only gets the read functions
+            (0x01 to 0x04, 0x2B/0x0E) (default is False). A function added or replaced by the application (see
+            function()) is not checked: if it writes data, it must test server.read_only itself (and raise
             IllegalFunction), or the store must be wrapped in a ReadOnly wrapper
         :type read_only: bool
-        :param allowed_hosts: whitelist of the clients allowed to connect: IP addresses or networks in CIDR notation\
-            (like ['192.168.1.10', '10.0.0.0/24', '::1']), other connections are closed at once, None to accept\
-            every client (default), an empty list for no client at all, hostnames are not supported; an IPv4-mapped\
-            entry (::ffff:a.b.c.d) is converted to IPv4, a link-local entry (fe80::/10) is refused (an allow list\
+        :param allowed_hosts: whitelist of the clients allowed to connect: IP addresses or networks in CIDR notation
+            (like ['192.168.1.10', '10.0.0.0/24', '::1']), other connections are closed at once, None to accept
+            every client (default), an empty list for no client at all, hostnames are not supported; an IPv4-mapped
+            entry (::ffff:a.b.c.d) is converted to IPv4, a link-local entry (fe80::/10) is refused (an allow list
             can't tell the interface of a client)
         :type allowed_hosts: iterable of str or None
-        :param max_connections_per_host: max number of simultaneous connections from the same client host (an IPv4\
-            address, or an IPv6 network, see ipv6_host_prefix), the next ones are closed immediately: a single host\
-            can't take all the connections of max_connections. Clients behind a NAT share the same address. None for\
+        :param max_connections_per_host: max number of simultaneous connections from the same client host (an IPv4
+            address, or an IPv6 network, see ipv6_host_prefix), the next ones are closed immediately: a single host
+            can't take all the connections of max_connections. Clients behind a NAT share the same address. None for
             no limit (default is 16)
         :type max_connections_per_host: int or None
-        :param ipv6_host_prefix: prefix length of the IPv6 network counted as one host by max_connections_per_host,\
-            1 to 128 (default is 64: a host usually gets a whole /64 and can use any address of it, so a smaller\
-            group is easy to bypass). 128 counts each address apart: only for a network where a host can't choose\
-            its addresses (static addresses, no SLAAC, source address filtering on the switches), or with\
+        :param ipv6_host_prefix: prefix length of the IPv6 network counted as one host by max_connections_per_host,
+            1 to 128 (default is 64: a host usually gets a whole /64 and can use any address of it, so a smaller
+            group is easy to bypass). 128 counts each address apart: only for a network where a host can't choose
+            its addresses (static addresses, no SLAAC, source address filtering on the switches), or with
             allowed_hosts. A larger group (like 56) counts a client with a whole /56 as one host
         :type ipv6_host_prefix: int
         """

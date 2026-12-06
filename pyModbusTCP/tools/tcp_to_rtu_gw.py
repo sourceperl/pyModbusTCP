@@ -172,7 +172,7 @@ port 502) to RTU slave(s):
 $ mbtcp-tcp2rtu --baudrate 115200 /dev/ttyUSB0
 
 Same, reachable from one network only, read-only, 8E1 serial format:
-$ mbtcp-tcp2rtu -H 0.0.0.0 -A 192.168.1.0/24 --read-only \
+$ mbtcp-tcp2rtu -H 0.0.0.0 -A 192.168.1.0/24 --read-only \\
     -b 19200 --parity E /dev/ttyUSB0
 
 Relay the reads and the writes of registers only (no coil write):
