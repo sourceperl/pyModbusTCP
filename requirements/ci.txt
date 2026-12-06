@@ -16,7 +16,7 @@ flake8==7.5.0; python_version >= "3.11"
 pytest==9.2.0
 # type check (types-pyserial: type stubs of pyserial, for the gateways of pyModbusTCP.tools)
 mypy==2.4.1
-types-pyserial==3.5.0.20261104
+types-pyserial==3.5.0.20261122
 # build of the two packages: the build environment of a release (build, hatchling, their dependencies and pip)
 -r build.txt
 # serial line of the gateways (extra serial: pyserial>=3.5,<4)
