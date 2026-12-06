@@ -166,6 +166,10 @@ Revision history for pyModbusTCP
     - docs: a custom function opens its transactions with req.transaction(): req.store.transaction() and
       req.store.app are the access of the application, never checked by the wrappers (server guide, SECURITY.md,
       docstring of Request).
+    - release workflow: the job build only installs requirements/build.txt (build, hatchling, their dependencies and
+      pip, each pinned, --no-deps, pip check): the tests, twine and the dev tools run in a new job check, on a copy of
+      the files; the upload jobs check the SHA-256 of the files against the ones of the job build. tools/build_dist.sh:
+      -b (build only, without twine), -x (check the files already built). requirements/ci.txt includes build.txt.
     - constants: READ_DEVICE_ID_BASIC, READ_DEVICE_ID_REGULAR, READ_DEVICE_ID_EXTENDED, READ_DEVICE_ID_SPECIFIC (and
       READ_DEVICE_ID_CODES), the Read Device ID codes of read_device_identification(read_code=...) instead of the
       numbers 1 to 4.

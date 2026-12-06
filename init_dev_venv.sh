@@ -115,10 +115,7 @@ fi
 VENV_BIN="$(venv_bin "$VENV_DIR")"
 VENV_PY="$VENV_BIN/python"
 
-# pip itself: always its latest release (not pinned); the tools below: their exact version
-echo "==> Upgrading pip"
-"$VENV_PY" -m pip install --upgrade pip
-
+# pip itself and the tools: their exact version (pip and the build tools in requirements/build.txt)
 echo "==> Installing dev tools: $DEV_REQUIREMENTS"
 "$VENV_PY" -m pip install --requirement "$DEV_REQUIREMENTS"
 

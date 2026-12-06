@@ -4,11 +4,14 @@
 # activated dev venv of ./init_dev_venv.sh: build, twine and hatchling), then check them before an upload with twine.
 #
 # Usage:
-#   tools/build_dist.sh [-p PYTHON] [-o OUT_DIR] [-t] [-c] [-h]
+#   tools/build_dist.sh [-p PYTHON] [-o OUT_DIR] [-b | -x] [-t] [-c] [-h]
 #
 # Options:
 #   -p PYTHON    Python interpreter with build, twine and hatchling (default: python, the one of the active venv)
 #   -o OUT_DIR   output directory: new, empty, or with packages only, removed first (default: dist)
+#   -b           build only, without twine (the job build of release.yml: build and hatchling only, see
+#                requirements/build.txt): all the checks but "twine check"
+#   -x           check the 4 files already in OUT_DIR, without building them (the job check of release.yml)
 #   -t           also test the install of the built wheels, in throwaway venvs (needs pyserial from PyPI)
 #   -c           check only, not a release (the CI): no check of the date of CHANGES, no lookup on PyPI/TestPyPI
 #   -h           show this help
@@ -32,19 +35,28 @@ INSTALL_TEST=0
 RELEASE=1
 
 usage() {
-    sed -n '3,25p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '3,28p' "$0" | sed 's/^# \{0,1\}//'
 }
 
-while getopts "p:o:tch" opt; do
+BUILD=1
+TWINE=1
+while getopts "p:o:bxtch" opt; do
     case "$opt" in
         p) PYTHON="$OPTARG" ;;
         o) OUT_DIR="$OPTARG" ;;
+        b) TWINE=0 ;;
+        x) BUILD=0 ;;
         t) INSTALL_TEST=1 ;;
         c) RELEASE=0 ;;
         h) usage; exit 0 ;;
         *) usage; exit 1 ;;
     esac
 done
+
+if [[ "$BUILD" -eq 0 && "$TWINE" -eq 0 ]]; then
+    echo "Error: -b (build only) and -x (check only) can't be used together" >&2
+    exit 1
+fi
 
 # a relative OUT_DIR is relative to the current directory: make it absolute before moving to the project root
 if [[ -n "$OUT_DIR" && "$OUT_DIR" != /* ]]; then
@@ -71,8 +83,12 @@ if ! command -v "$PYTHON" >/dev/null 2>&1; then
     echo "Error: interpreter '$PYTHON' not found" >&2
     exit 1
 fi
-if ! "$PYTHON" -c 'import build, twine, hatchling' 2>/dev/null; then
-    echo "Error: build, twine or hatchling missing for $(command -v "$PYTHON"): activate the dev venv" \
+# the tools of the steps to run: build and hatchling to build (-x: none), twine to check (-b: none)
+modules=()
+if [[ "$BUILD" -eq 1 ]]; then modules+=(build hatchling); fi
+if [[ "$TWINE" -eq 1 ]]; then modules+=(twine); fi
+if ! "$PYTHON" -c "import $(IFS=,; echo "${modules[*]}")" 2>/dev/null; then
+    echo "Error: $(IFS=/; echo "${modules[*]}") missing for $(command -v "$PYTHON"): activate the dev venv" \
          "(./init_dev_venv.sh, then source $(venv_bin venv)/activate) or use -p" >&2
     exit 1
 fi
@@ -155,17 +171,22 @@ if [[ -n "$markers" ]]; then
     echo "$markers" >&2
 fi
 
-# no stale file of an older version next to the new ones (twine upload dist/* would take them)
-if [[ -d "$OUT_DIR" ]]; then
-    find "$OUT_DIR" -mindepth 1 -maxdepth 1 -type f \( -name '*.whl' -o -name '*.tar.gz' \) -exec rm -f {} +
-fi
-rm -rf build "$CLI_DIR/build"
-mkdir -p "$OUT_DIR"
+if [[ "$BUILD" -eq 1 ]]; then
+    # no stale file of an older version next to the new ones (twine upload dist/* would take them)
+    if [[ -d "$OUT_DIR" ]]; then
+        find "$OUT_DIR" -mindepth 1 -maxdepth 1 -type f \( -name '*.whl' -o -name '*.tar.gz' \) -exec rm -f {} +
+    fi
+    rm -rf build "$CLI_DIR/build"
+    mkdir -p "$OUT_DIR"
 
-echo "==> Building pyModbusTCP"
-"$PYTHON" -m build --no-isolation --outdir "$OUT_DIR" .
-echo "==> Building pyModbusTCP-cli"
-"$PYTHON" -m build --no-isolation --outdir "$OUT_DIR" "$CLI_DIR"
+    echo "==> Building pyModbusTCP"
+    "$PYTHON" -m build --no-isolation --outdir "$OUT_DIR" .
+    echo "==> Building pyModbusTCP-cli"
+    "$PYTHON" -m build --no-isolation --outdir "$OUT_DIR" "$CLI_DIR"
+elif [[ ! -d "$OUT_DIR" ]]; then
+    echo "Error: OUT_DIR '$OUT_DIR' not found (-x: the files to check)" >&2
+    exit 1
+fi
 
 echo "==> Checking the files"
 # file names normalized by the build backend (PEP 625 and PEP 427): lower case, "-" to "_"
@@ -182,7 +203,9 @@ if [[ "$(ls "$OUT_DIR" | wc -l)" -ne ${#expected[@]} ]]; then
     echo "Error: unexpected files in $OUT_DIR: $(ls "$OUT_DIR")" >&2
     exit 1
 fi
-"$PYTHON" -m twine check --strict "${expected[@]}"
+if [[ "$TWINE" -eq 1 ]]; then
+    "$PYTHON" -m twine check --strict "${expected[@]}"
+fi
 
 # pyModbusTCP-cli has no code: it requires exactly this release of the library, and the cli extra of the library
 # exactly this release of pyModbusTCP-cli (set by hatch_metadata.py and pyModbusTCP-cli/hatch_metadata_cli.py)
@@ -261,6 +284,9 @@ for index in pypi.org test.pypi.org; do
 done
 
 echo ""
+if [[ "$TWINE" -eq 0 ]]; then
+    echo "Not checked by twine (-b): run tools/build_dist.sh -x on these files before an upload"
+fi
 echo "Packages ready in $OUT_DIR/:"
 ls -1 "$OUT_DIR"
 echo ""

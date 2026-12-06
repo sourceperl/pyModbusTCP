@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 # The actions are pinned by commit SHA (a tag can be moved to another commit), with the version in a comment, and the
-# Python tools by exact version (requirements/ci.txt): Dependabot (.github/dependabot.yml) proposes the
+# Python tools and pip by exact version (requirements/ci.txt and build.txt): Dependabot (.github/dependabot.yml) proposes the
 # updates in a pull request.
 
 # a new push to a pull request cancels the run of its previous commit, still queued or running: its macOS jobs free
@@ -57,11 +57,11 @@ jobs:
 
     - name: Install dependencies
       run: |
-        # pip: always the latest release; the tools: their exact version (requirements/ci.txt, Dependabot)
-        python -m pip install --upgrade pip
+        # pip and the tools: their exact version (requirements/ci.txt, with the build tools and pip of
+        # requirements/build.txt, Dependabot)
         python -m pip install -r requirements/ci.txt
         # [serial]: pyserial, for the tests of the gateways of pyModbusTCP.tools (skipped without it); no build
-        # isolation: the hatchling pinned in requirements/ci.txt builds the package
+        # isolation: the hatchling pinned in requirements/build.txt builds the package
         python -m pip install --no-build-isolation ".[serial]"
 
     - name: Test with pytest
@@ -98,9 +98,8 @@ jobs:
 
     - name: Type check, build and check the two packages
       run: |
-        # pip: always the latest release; the tools: their exact version (requirements/dev.txt: the ones of
-        # the CI, plus twine for tools/build_dist.sh)
-        python -m pip install --upgrade pip
+        # pip and the tools: their exact version (requirements/dev.txt: the ones of the CI, with the build tools
+        # and pip of requirements/build.txt, plus twine for tools/build_dist.sh)
         python -m pip install -r requirements/dev.txt
         python -m pip install --no-build-isolation ".[serial]"
         # lint and type check: here only (5 runs), not in each of the 12 runs of the job tests

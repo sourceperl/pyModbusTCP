@@ -21,7 +21,8 @@ tools/build_dist.sh -t
 ```
 
 It builds without build isolation (`python -m build --no-isolation`): the build backend is the hatchling pinned in
-`requirements/ci.txt` (installed in the dev venv), the one of the CI. A plain `python -m build` would build in an
+`requirements/build.txt` (installed in the dev venv, through `requirements/ci.txt`), the one of the CI and of the
+release workflow. A plain `python -m build` would build in an
 isolated environment with the latest hatchling from PyPI, a version never tested here (and a compromised release would
 run at once). Don't build the packages by hand.
 
@@ -94,13 +95,21 @@ the next number.
    git push origin "v$VERSION"
    ```
 
-4. The workflow Release (Actions tab) checks that the tag is `v` + `VERSION` (never a `.devN` version), runs the tests,
-   builds and checks the 4 files with `tools/build_dist.sh -t`, uploads them to TestPyPI (the library first,
-   pyModbusTCP-cli requires it) and installs them from it: the two packages from TestPyPI only (`--no-deps`: never a
-   dependency from TestPyPI, where anyone can upload any name), pyserial from PyPI, then the 5 commands.
+4. The workflow Release (Actions tab):
+   - job `build`: checks that the tag is `v` + `VERSION` (never a `.devN` version), then builds the 4 files with
+     `tools/build_dist.sh -b`, in an environment with the build tools only: `requirements/build.txt` (build,
+     hatchling, their dependencies and pip, each pinned), installed with `--no-deps` and checked by `pip check`. No
+     test, linter or twine runs there: a compromised tool could change the files before their upload, and their
+     attestation would still name this workflow. Its output is the SHA-256 of the 4 files;
+   - job `check`: the test suite, then `tools/build_dist.sh -x -t` on a copy of the files (twine check, cross
+     requirements, install test), with the dev tools;
+   - job `testpypi`: checks the files against the SHA-256 of the job `build` (a file changed or added after the build
+     is never uploaded), uploads them to TestPyPI (the library first, pyModbusTCP-cli requires it);
+   - job `check-testpypi`: installs them from TestPyPI: the two packages from TestPyPI only (`--no-deps`: never a
+     dependency from TestPyPI, where anyone can upload any name), pyserial from PyPI, then the 5 commands.
 5. Check the release on https://test.pypi.org/project/pyModbusTCP/ and https://test.pypi.org/project/pyModbusTCP-cli/,
    then approve the deployment `pypi` in the run of the workflow ("Review deployments"): the same files are uploaded
-   to PyPI (never built again between the two uploads).
+   to PyPI (never built again between the two uploads, checked again against the SHA-256 of the job `build`).
 6. Check the result at https://pypi.org/project/pyModbusTCP/ and https://pypi.org/project/pyModbusTCP-cli/.
 
 A failed job can be run again from the run of the workflow ("Re-run failed jobs"): the files of the build are kept

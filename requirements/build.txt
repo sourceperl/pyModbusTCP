@@ -1,0 +1,25 @@
+# The build environment of a release (job build of .github/workflows/release.yml): only what builds the 4 files
+# (python -m build --no-isolation, backend hatchling), with every dependency of these tools and pip itself, each
+# pinned to an exact version. The job installs this list with --no-deps, then runs pip check: nothing that is not
+# written here can run in the job that produces the published files, and a missing dependency is an error.
+# The tests, the linters and twine run in other jobs, which never touch these files (see release.yml).
+#
+# No hash pinning (--require-hashes): an exact version on PyPI can't be replaced (a file of a release can never be
+# uploaded again), and Dependabot (.github/dependabot.yml) proposes a new version only once it is 7 days old, a new
+# major version 30 days old (a compromised release is usually found and removed before). Update these pins together
+# (a new hatchling may need a new packaging): pip install --uploaded-prior-to P7D build hatchling, then pip freeze.
+# The CI tests the package with the same build tools (requirements/ci.txt includes this file).
+
+pip==26.3
+# the build frontend and its dependencies
+build==1.6.1
+packaging==26.4
+pyproject_hooks==1.3.3
+# the build backend of both pyproject.toml and its dependencies
+hatchling==1.33.0
+pathspec==1.1.1
+pluggy==1.7.0
+tomlkit==0.15.3
+trove-classifiers==2026.9.21.13
+# Python 3.10 only (tomllib in the standard library since 3.11): the CI, never the release job (Python 3.13)
+tomli==2.5.0; python_version < "3.11"
