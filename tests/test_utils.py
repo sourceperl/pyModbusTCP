@@ -96,6 +96,48 @@ class TestUtils(unittest.TestCase):
         self.assertEqual(words2longs(l1*2, **nobig64), [0xbeefdeadbeefdead])
         self.assertEqual(words2longs(l2*2, **nobig64), [0xbeefcafefacefeed]*2)
 
+    def test_word_list_to_long_checks_words(self) -> None:
+        """A word out of 16 bits would overlap its neighbor (0x10000, 1 gave 0x100000001): ValueError, never a value
+        of more than 32 bits; a word that is not an int: TypeError."""
+        for words in ([0x10000, 1], [-1, 1], [0, 0, 0, 0x10000]):
+            with self.subTest(words=words), self.assertRaisesRegex(ValueError, 'a word is a 16 bits value'):
+                word_list_to_long(words, long_long=len(words) == 4)
+        bad_words: list[list[Any]] = [['1', 2], [1.0, 2]]
+        for bad in bad_words:
+            with self.subTest(words=bad), self.assertRaisesRegex(TypeError, 'val_list items must be an int'):
+                word_list_to_long(bad)
+        self.assertEqual(word_list_to_long([0xFFFF, 0xFFFF]), [0xFFFFFFFF])
+
+    def test_long_list_to_word_checks_values(self) -> None:
+        """A value out of 32 bits (64 with long_long), signed or not, lost its upper bits (2**32 + 1 gave [0, 1]):
+        ValueError. A negative value in range is written in two's complement."""
+        for values, long_long in (([2 ** 32 + 1], False), ([-2 ** 31 - 1], False), ([2 ** 64], True),
+                                  ([-2 ** 63 - 1], True)):
+            with self.subTest(values=values), self.assertRaisesRegex(ValueError, 'not a (32|64) bits value'):
+                long_list_to_word(values, long_long=long_long)
+        with self.assertRaisesRegex(TypeError, 'val_list items must be an int'):
+            long_list_to_word([1.5])  # type: ignore[list-item]
+        self.assertEqual(long_list_to_word([-1]), [0xFFFF, 0xFFFF])
+        self.assertEqual(long_list_to_word([-2 ** 31, 2 ** 32 - 1]), [0x8000, 0, 0xFFFF, 0xFFFF])
+        self.assertEqual(long_list_to_word([-2], long_long=True), [0xFFFF, 0xFFFF, 0xFFFF, 0xFFFE])
+        # round trip through the two's complement
+        self.assertEqual(get_2comp(word_list_to_long(long_list_to_word([-123456]))[0], 32), -123456)
+
+    def test_ieee_checks(self) -> None:
+        """encode_ieee: a float out of the range of the format gives ValueError (not an undocumented OverflowError),
+        not a number TypeError; decode_ieee: an int that is not an unsigned 32 (64) bits value, ValueError."""
+        with self.assertRaisesRegex(ValueError, 'out of the range of a 32 bits float'):
+            encode_ieee(1e40)
+        self.assertEqual(decode_ieee(encode_ieee(1e40, double=True), double=True), 1e40)
+        with self.assertRaisesRegex(TypeError, 'val_float must be a number, not str'):
+            encode_ieee('1.0')  # type: ignore[arg-type]
+        self.assertTrue(math.isinf(decode_ieee(encode_ieee(float('inf')))))
+        for val_int, double in ((-1, False), (2 ** 32, False), (2 ** 64, True)):
+            with self.subTest(val_int=val_int), self.assertRaisesRegex(ValueError, 'unsigned value'):
+                decode_ieee(val_int, double=double)
+        with self.assertRaisesRegex(TypeError, 'val_int must be an int'):
+            decode_ieee(1.5)  # type: ignore[arg-type]
+
     def test_long_list_to_word(self) -> None:
         """Test function long_list_to_word and short alias longs2words."""
         # empty list, return empty list

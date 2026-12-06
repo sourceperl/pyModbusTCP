@@ -181,6 +181,11 @@ Revision history for pyModbusTCP
     - tools/check_updates.sh, tools/update_constraints.sh: PyPI only (no configuration file of pip, PIP_CONFIG_FILE
       set to os.devnull, no index variable, uv --no-config): an index of the configuration (piwheels in the
       /etc/pip.conf of Raspberry Pi OS) has no upload time for --uploaded-prior-to.
+    - utils: word_list_to_long() checks its words (0 to 65535: 0x10000 gave a value of more than 32 bits),
+      long_list_to_word() its values (32 or 64 bits, signed or not: 2**32 + 1 lost its upper bits, a negative value
+      is written in two's complement as before), decode_ieee() its int (unsigned 32 or 64 bits): ValueError, and
+      TypeError for a value that is not an int. encode_ieee(): ValueError instead of an undocumented OverflowError
+      for a float out of range, TypeError for a value that is not a number.
     - requirements/dev.txt: pip-audit on Python 3.11 and later only (like flake8): on 3.10, its dependency filelock
       (through CacheControl) has no fixed release left for its known vulnerabilities (filelock 4.2.1 and later need
       3.11), the version 4.1.0 pinned for 3.10 raised a Dependabot security alert. tools/code_audit.sh skips

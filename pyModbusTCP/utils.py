@@ -120,12 +120,19 @@ def word_list_to_long(val_list: list[int], big_endian: bool = True, long_long: b
     :type long_long: bool
     :returns: list of 32 bits int value (64 bits with long_long)
     :rtype: list
-    :raises ValueError: if the number of words is not a multiple of 2 (4 with long_long): an extra word was ignored
+    :raises ValueError: if the number of words is not a multiple of 2 (4 with long_long): an extra word was ignored,
+                        or if a word is not a 16 bits value (0 to 65535, like a register): it would overlap its
+                        neighbor (a negative word: mask it, value & 0xFFFF)
+    :raises TypeError: if a word is not an int
     """
     long_list = []
     block_size = 4 if long_long else 2
     if len(val_list) % block_size:
         raise ValueError(f'{len(val_list)} words: a {16 * block_size} bits value takes {block_size} words')
+    val_list = _to_int_list(val_list, 'val_list')
+    for index, word in enumerate(val_list):
+        if not 0 <= word <= 0xFFFF:
+            raise ValueError(f'val_list[{index}] = {word}: a word is a 16 bits value, between 0 and 65535')
     # populate long_list (len is half or quarter of 16 bits val_list) with 32 or 64 bits value
     for index in range(len(val_list) // block_size):
         start = block_size * index
@@ -156,6 +163,9 @@ def long_list_to_word(val_list: list[int], big_endian: bool = True, long_long: b
     big_endian param to False. Input format could be long long with long_long
     param to True.
 
+    A negative value is written in two's complement (-1 gives 0xFFFF, 0xFFFF): a value is an unsigned or a signed
+    32 bits value (64 bits with long_long).
+
     :param val_list: list of 32 bits int value (64 bits with long_long)
     :type val_list: list
     :param big_endian: True for big endian/False for little (optional)
@@ -164,7 +174,16 @@ def long_list_to_word(val_list: list[int], big_endian: bool = True, long_long: b
     :type long_long: bool
     :returns: list of 16 bits int value
     :rtype: list
+    :raises ValueError: if a value doesn't fit in 32 bits (64 bits with long_long), signed or not: its upper bits
+                        would be lost
+    :raises TypeError: if a value is not an int
     """
+    size = 64 if long_long else 32
+    val_list = _to_int_list(val_list, 'val_list')
+    for index, val in enumerate(val_list):
+        if not -(1 << size - 1) <= val < (1 << size):
+            raise ValueError(f'val_list[{index}] = {val}: not a {size} bits value '
+                             f'(from {-(1 << size - 1)} to {(1 << size) - 1})')
     word_list = []
     # populate 16 bits word_list with 32 or 64 bits value of val_list
     for val in val_list:
@@ -247,7 +266,14 @@ def decode_ieee(val_int: int, double: bool = False) -> float:
     :type double: bool
     :returns: float result
     :rtype: float
+    :raises ValueError: if val_int is not a 32 bits (64 bits with double) unsigned value, like a result of
+                        word_list_to_long()
+    :raises TypeError: if val_int is not an int
     """
+    val_int = _to_int(val_int, 'val_int')
+    size = 64 if double else 32
+    if not 0 <= val_int < (1 << size):
+        raise ValueError(f'val_int = {val_int}: not a {size} bits unsigned value (from 0 to {(1 << size) - 1})')
     # the same explicit byte order on both sides (never the native one): the bits of val_int are the bits of the float
     if double:
         return float(struct.unpack('>d', struct.pack('>Q', val_int))[0])
@@ -267,11 +293,19 @@ def encode_ieee(val_float: float, double: bool = False) -> int:
     :type double: bool
     :returns: IEEE 32 bits (single precision) or 64 bits (double precision) as Python int
     :rtype: int
+    :raises ValueError: if val_float is out of the range of a single precision float (about 3.4e38: double=True
+                        for more), never an infinity in its place (an infinity or a NaN is encoded as is)
+    :raises TypeError: if val_float is not a number (an int is converted)
     """
-    if double:
-        return int(struct.unpack('>Q', struct.pack('>d', val_float))[0])
-    else:
-        return int(struct.unpack('>I', struct.pack('>f', val_float))[0])
+    try:
+        if double:
+            return int(struct.unpack('>Q', struct.pack('>d', val_float))[0])
+        else:
+            return int(struct.unpack('>I', struct.pack('>f', val_float))[0])
+    except OverflowError:
+        raise ValueError(f'{val_float!r} out of the range of a {64 if double else 32} bits float') from None
+    except struct.error:
+        raise TypeError(f'val_float must be a number, not {type(val_float).__name__}') from None
 
 
 ################

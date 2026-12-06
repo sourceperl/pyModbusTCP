@@ -133,7 +133,10 @@ number of registers raises ``ValueError``), :func:`~pyModbusTCP.utils.long_list_
     # split for a write: ['0x123', '0x4567']
     print([hex(v) for v in utils.long_list_to_word([0x01234567])])
 
-Both functions handle 64 bits values (4 registers each) with ``long_long=True``.
+Both functions handle 64 bits values (4 registers each) with ``long_long=True``. They check their values: a word
+out of 0 to 65535 (like a register), or a value that doesn't fit in 32 bits (64 bits), raises ``ValueError``, never a
+wrong result. ``long_list_to_word`` takes a signed value too, written in two's complement (``-1`` gives ``0xFFFF,
+0xFFFF``).
 
 ``big_endian=False`` is the ``CDAB`` order of a codec: these functions have no byte swap (``BADC``, ``DCBA``).
 
@@ -158,6 +161,8 @@ A single precision float (32 bits) uses 2 registers, a double precision one (64 
 
     # 64 bits float with double=True: 0x390b860bb596a559 -> 6.62606957e-34
     print(utils.decode_ieee(0x390b860bb596a559, double=True))
+
+A float out of the range of a 32 bits float (about 3.4e38) raises ``ValueError``: use ``double=True``.
 
 Read and write a float with a client:
 
