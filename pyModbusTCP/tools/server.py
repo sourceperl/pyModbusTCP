@@ -144,9 +144,6 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     check_listen_args(parser, args)
     setup_logging(args.debug)
-    if not args.debug:
-        # the library logs every session event at debug level only
-        logging.getLogger('pyModbusTCP').setLevel(logging.INFO)
     store = MemoryStore()
     if args.log_changes:
         # threaded: the log never delays the response of a client

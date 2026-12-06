@@ -49,10 +49,15 @@ PORT_502_HELP = ('see "Listen on the standard Modbus port 502 without root" in t
 
 
 def setup_logging(debug: bool) -> None:
-    """Configure the root logger for a command line tool."""
-    logging.basicConfig(level=logging.DEBUG if debug else logging.INFO,
-                        format='%(asctime)s.%(msecs)03d %(levelname)-8s [%(name)-20s] %(message)s',
+    """Configure the logs of a command line tool (server, gateways, scanner): timestamped lines on stderr, INFO, or
+    DEBUG with -d (every frame and session event of the library).
+
+    The level is also set on the pyModbusTCP logger (the library and the tools): it applies even when the root logger
+    already has a handler, and basicConfig() changes nothing (like a tool run by an application or a test)."""
+    level = logging.DEBUG if debug else logging.INFO
+    logging.basicConfig(level=level, format='%(asctime)s.%(msecs)03d %(levelname)-8s [%(name)-20s] %(message)s',
                         datefmt='%Y-%m-%d %H:%M:%S')
+    logging.getLogger('pyModbusTCP').setLevel(level)
 
 
 def version_text(prog: str) -> str:

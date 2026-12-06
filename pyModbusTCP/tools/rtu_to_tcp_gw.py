@@ -156,6 +156,7 @@ from ._common import (
     function_filter,
     positive_float,
     positive_int,
+    setup_logging,
     setup_rs485,
     slave_address,
     stop_on_sigterm,
@@ -560,10 +561,7 @@ def main(argv: list[str] | None = None) -> int:
     check_rs485_args(parser, args)
     check_ip_version_args(parser, args)
 
-    # init logging
-    logging.basicConfig(level=logging.DEBUG if args.debug else logging.INFO,
-                        format='%(asctime)s.%(msecs)03d %(levelname)-8s [%(name)-20s] %(message)s',
-                        datefmt='%Y-%m-%d %H:%M:%S')
+    setup_logging(args.debug)
 
     serial_port = None
     mbus_cli = None

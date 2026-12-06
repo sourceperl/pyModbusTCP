@@ -229,6 +229,7 @@ from ._common import (
     is_permission_error,
     positive_float,
     positive_int,
+    setup_logging,
     setup_rs485,
     stop_on_sigterm,
     tcp_port,
@@ -1038,10 +1039,7 @@ def main(argv: list[str] | None = None) -> int:
     check_listen_args(parser, args)
     check_rs485_args(parser, args)
 
-    # init logging
-    logging.basicConfig(level=logging.DEBUG if args.debug else logging.INFO,
-                        format='%(asctime)s.%(msecs)03d %(levelname)-8s [%(name)-20s] %(message)s',
-                        datefmt='%Y-%m-%d %H:%M:%S')
+    setup_logging(args.debug)
 
     serial_port = None
     srv = None

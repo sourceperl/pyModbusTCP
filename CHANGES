@@ -181,6 +181,8 @@ Revision history for pyModbusTCP
     - tools/check_updates.sh, tools/update_constraints.sh: PyPI only (no configuration file of pip, PIP_CONFIG_FILE
       set to os.devnull, no index variable, uv --no-config): an index of the configuration (piwheels in the
       /etc/pip.conf of Raspberry Pi OS) has no upload time for --uploaded-prior-to.
+    - mbtcp-tcp2rtu, mbtcp-rtu2tcp: the logs are set up like mbtcp-server and mbtcp-rtu-scan (one setup_logging()
+      for the four tools), the level also set on the pyModbusTCP logger.
     - server, read device identification: the stream levels are cumulative, as in the spec ("in addition to"):
       READ_DEVICE_ID_REGULAR reads the objects 0x00 to 0x7F (not 0x03 to 0x7F only), READ_DEVICE_ID_EXTENDED 0x00 to
       0xFF; a stream access from an unknown object restarts at object 0, as the spec says (not at the first object of
