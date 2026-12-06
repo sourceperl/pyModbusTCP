@@ -26,3 +26,27 @@ View the current python path:
 ```bash
 python -c 'import sys; print(sys.path)'
 ```
+
+## How to update the pinned tools
+
+The tools of the CI, of the dev venv and of the docs are pinned by exact version (`requirements/`,
+`docs/requirements.txt`), their transitive dependencies too (`requirements/constraints.txt`). Dependabot only
+proposes their security updates, at once (and the actions of the workflows, quarterly). The other new releases are
+listed once a month in the issue "Updates of the pinned tools" (workflow `updates.yml`), or at any time:
+
+```bash
+tools/check_updates.sh            # exit status 2: updates available
+```
+
+Only the releases 7 days old or more are listed (a compromised release is usually found and removed before). To
+update, on a branch:
+
+1. Set the new versions of the report in `requirements/*.txt` or `docs/requirements.txt` (a tool of `build.txt`:
+   update its dependencies listed there too, `pip install --uploaded-prior-to P7D build hatchling`, then
+   `pip freeze`).
+2. Regenerate the transitive dependencies: `tools/update_constraints.sh`.
+3. Rebuild the dev venv (`./init_dev_venv.sh`), run `tools/code_audit.sh -a`, then push: the CI checks the whole
+   matrix. The issue is closed by the next monthly check (or a manual run of the workflow).
+
+Before a release: `tools/check_updates.sh` and `tools/code_audit.sh -a` (pip-audit: the known vulnerabilities of
+every installed package, transitive dependencies included).

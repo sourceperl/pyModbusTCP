@@ -14,8 +14,8 @@ permissions:
   contents: read
 
 # The actions are pinned by commit SHA (a tag can be moved to another commit), with the version in a comment, and the
-# Python tools and pip by exact version (requirements/ci.txt and build.txt): Dependabot (.github/dependabot.yml) proposes the
-# updates in a pull request.
+# Python tools and pip by exact version (requirements/): Dependabot (.github/dependabot.yml) proposes the updates of
+# the actions and the security updates in a pull request, the other updates are made by hand (HOWTO-pkg-devel.md).
 
 # a new push to a pull request cancels the run of its previous commit, still queued or running: its macOS jobs free
 # their places (5 macOS jobs at most at a time per account). Any other run (push to master, manual run) has a group of

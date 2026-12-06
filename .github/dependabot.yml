@@ -1,16 +1,19 @@
 # Updates of what the CI and the docs use, each pinned (a new release never runs before a reviewed pull request):
-# - the actions of the workflows (.github/workflows/), pinned by commit SHA: the new SHA and its version in the comment
-# - the Python tools of the CI (requirements/ci.txt), of the dev venv (requirements/dev.txt) and of the
-#   docs (docs/requirements.txt, also used by Read the Docs), pinned by exact version
-# A new release is proposed only 7 days after its publication (cooldown). The transitive dependencies of the Python
-# tools (requirements/constraints.txt) are pinned too, by tools/update_constraints.sh, with the same 7 days: after a
-# pull request that updates a tool, run it on the branch of the pull request and push the new constraints with it.
+# - the actions of the workflows (.github/workflows/), pinned by commit SHA: the new SHA and its version in the
+#   comment, proposed quarterly (one pull request), 7 days after their publication (cooldown)
+# - the Python tools of the CI (requirements/ci.txt), of the dev venv (requirements/dev.txt) and of the docs
+#   (docs/requirements.txt, also used by Read the Docs), pinned by exact version: security updates only
+#   (open-pull-requests-limit: 0 stops the version updates, not the security ones). Their other new releases are
+#   listed once a month in an issue by the workflow updates.yml (tools/check_updates.sh) and updated by hand
+#   (HOWTO-pkg-devel.md), with tools/update_constraints.sh for their transitive dependencies.
+# The security updates (Dependabot alerts, Settings > Code security) never wait for a schedule nor a cooldown: a pull
+# request as soon as a known vulnerability is published, with the options below (group, commit message).
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
+      interval: quarterly
     # a release is proposed 7 days after its publication: a compromised release is usually found and removed before
     cooldown:
       default-days: 7
@@ -24,12 +27,13 @@ updates:
   - package-ecosystem: pip
     directory: /requirements
     schedule:
-      interval: weekly
-    # a release is proposed 7 days after its publication: a compromised release is usually found and removed before
-    cooldown:
-      default-days: 7
+      interval: monthly
+    # security updates only: the other releases are listed by the workflow updates.yml
+    open-pull-requests-limit: 0
     groups:
       ci-tools:
+        # the security updates in one pull request (a group applies to the version updates only by default)
+        applies-to: security-updates
         patterns: ["*"]
     commit-message:
       prefix: ci
@@ -37,12 +41,13 @@ updates:
   - package-ecosystem: pip
     directory: /docs
     schedule:
-      interval: weekly
-    # a release is proposed 7 days after its publication: a compromised release is usually found and removed before
-    cooldown:
-      default-days: 7
+      interval: monthly
+    # security updates only: the other releases are listed by the workflow updates.yml
+    open-pull-requests-limit: 0
     groups:
       docs-tools:
+        # the security updates in one pull request (a group applies to the version updates only by default)
+        applies-to: security-updates
         patterns: ["*"]
     commit-message:
       prefix: docs

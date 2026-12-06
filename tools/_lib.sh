@@ -8,3 +8,15 @@
 venv_bin() {
     if [[ -d "$1/Scripts" && ! -d "$1/bin" ]]; then echo "$1/Scripts"; else echo "$1/bin"; fi
 }
+
+# pypi_only PYTHON: pip and uv with PyPI as their only index, for the rest of the script: no configuration file of
+# pip (PIP_CONFIG_FILE=os.devnull: neither /etc/pip.conf nor the one of the user, pip --isolated keeps the global
+# one) and no index variable. An index of the configuration (piwheels in the /etc/pip.conf of Raspberry Pi OS) has
+# other files than the ones of the CI, often without the upload time that --uploaded-prior-to needs. The variables
+# of a proxy or of the certificates (HTTPS_PROXY, PIP_CERT, REQUESTS_CA_BUNDLE...) are kept.
+pypi_only() {
+    PIP_CONFIG_FILE="$("$1" -c 'import os; print(os.devnull)')"
+    export PIP_CONFIG_FILE
+    unset PIP_INDEX_URL PIP_EXTRA_INDEX_URL PIP_FIND_LINKS PIP_NO_INDEX PIP_ISOLATED
+    unset UV_INDEX UV_INDEX_URL UV_EXTRA_INDEX_URL UV_DEFAULT_INDEX UV_FIND_LINKS
+}

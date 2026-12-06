@@ -6,7 +6,7 @@
 #   tools/build_docs.sh [-p PYTHON] [-b BUILDER] [-o OUT_DIR] [-h]
 #
 # Options:
-#   -p PYTHON    Python interpreter to use, 3.12 or later (default: python3)
+#   -p PYTHON    Python interpreter to use, 3.13 or later (default: python3)
 #   -b BUILDER   html, pdf, epub or any other Sphinx builder (default: html)
 #   -o OUT_DIR   output directory (default: docs/_build/BUILDER)
 #   -h           show this help
@@ -54,9 +54,9 @@ if ! command -v "$PYTHON" >/dev/null 2>&1; then
     exit 1
 fi
 
-# Sphinx (docs/requirements.txt) needs Python 3.12 or later
-if ! "$PYTHON" -c 'import sys; sys.exit(sys.version_info < (3, 12))'; then
-    echo "Error: the documentation needs Python 3.12 or later ($("$PYTHON" --version) found), use -p" >&2
+# Sphinx (docs/requirements.txt: 9.2 and later) needs Python 3.13 or later, like Read the Docs (.readthedocs.yaml)
+if ! "$PYTHON" -c 'import sys; sys.exit(sys.version_info < (3, 13))'; then
+    echo "Error: the documentation needs Python 3.13 or later ($("$PYTHON" --version) found), use -p" >&2
     exit 1
 fi
 

@@ -1,0 +1,70 @@
+# The new releases of the pinned Python tools (tools/check_updates.sh), once a month: one issue "Updates of the pinned
+# tools" kept up to date (opened, edited, closed when everything is up to date), never a pull request. The updates are
+# made by hand (HOWTO-pkg-devel.md). Dependabot only proposes the security updates of the Python tools at once, and
+# the actions of the workflows quarterly (.github/dependabot.yml).
+
+name: Updates
+
+on:
+  schedule:
+    # the 1st of each month, 05:17 UTC (not on the hour: the scheduled runs are delayed there)
+    - cron: "17 5 1 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check the pinned tools
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      # the issue of the report, nothing else
+      issues: write
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      with:
+        # the GITHUB_TOKEN is not kept in .git/config: no step needs to push
+        persist-credentials: false
+    - name: Set up Python
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+      with:
+        python-version: "3.13"
+
+    - name: Check the updates
+      id: check
+      run: |
+        # 0: up to date, 2: updates available, 1: error (the job fails)
+        status=0
+        tools/check_updates.sh -p python -o report.md || status=$?
+        # the report in the summary of the job, an error included (never in the issue)
+        if [[ -f report.md ]]; then
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+        fi
+        if [[ "$status" -ne 0 && "$status" -ne 2 ]]; then
+          exit 1
+        fi
+        echo "available=$([[ "$status" -eq 2 ]] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+    - name: Update the issue
+      env:
+        GH_TOKEN: ${{ github.token }}
+        AVAILABLE: ${{ steps.check.outputs.available }}
+        TITLE: Updates of the pinned tools
+      run: |
+        # the open issue of an earlier run, found by its exact title (gh searches words: checked again with jq)
+        number="$(gh issue list --state open --search "in:title \"$TITLE\"" --json number,title \
+          --jq "map(select(.title == \"$TITLE\")) | .[0].number // empty")"
+        if [[ "$AVAILABLE" == "true" ]]; then
+          if [[ -n "$number" ]]; then
+            gh issue edit "$number" --body-file report.md
+            run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            gh issue comment "$number" --body "New check: $run_url"
+          else
+            gh issue create --title "$TITLE" --body-file report.md
+          fi
+        elif [[ -n "$number" ]]; then
+          gh issue close "$number" --comment "Everything is up to date."
+        fi

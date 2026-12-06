@@ -1,7 +1,8 @@
 # Tools of the CI (.github/workflows/tests.yml), each pinned to an exact version: a new release (or a compromised one)
-# of these tools never runs in the CI before a pull request of Dependabot (.github/dependabot.yml) updates it here.
+# of these tools never runs in the CI before a reviewed pull request updates it here (Dependabot for a security
+# update, by hand for the others: tools/check_updates.sh, HOWTO-pkg-devel.md).
 # Their own dependencies (pycodestyle, iniconfig...) are pinned too: the ones of the build tools (packaging,
-# pluggy...) in build.txt, the others in constraints.txt (generated, with the cooldown of Dependabot), both included
+# pluggy...) in build.txt, the others in constraints.txt (generated, releases 7 days old or more), both included
 # here. The dev venv (./init_dev_venv.sh) installs them too (requirements/dev.txt).
 # Every version must support Python 3.10 to 3.14 (the matrix of the tests), except a linter that a marker installs
 # only on the Python releases it supports (python_version >= ...): the CI runs it only on these releases (the job
@@ -16,7 +17,7 @@ flake8==7.5.0; python_version >= "3.11"
 pytest==9.2.0
 # type check (types-pyserial: type stubs of pyserial, for the gateways of pyModbusTCP.tools)
 mypy==2.4.1
-types-pyserial==3.5.0.20261104
+types-pyserial==3.5.0.20261122
 # build of the two packages: the build environment of a release (build, hatchling, their dependencies and pip)
 -r build.txt
 # the exact version of every transitive dependency of the tools (tools/update_constraints.sh)
