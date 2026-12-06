@@ -42,8 +42,8 @@ python -m pyModbusTCP.tools rtu-scan --help
 ## Examples
 
 ```bash
-# server on localhost:5020, log the writes of the clients
-mbtcp-server --log-changes
+# server on localhost:5020, log the writes of the clients (the default port 502 needs a privilege on Linux)
+mbtcp-server -p 5020 --log-changes
 
 # read 4 holding registers from address 0, write some values
 mbtcp-client -p 5020 read-holding 0 -n 4
@@ -75,8 +75,11 @@ Run any command with `--help` for all its options, `-v/--version` for its versio
 Modbus/TCP has no authentication and no encryption: any host that can reach a server can read and write its data.
 The server and the TCP to RTU gateway are designed to be safe by default:
 
-- they listen on `localhost` and on port 5020 by default: use `-H` with the address of the network interface that
-  needs it (`0.0.0.0` only if every network of the host is trusted);
+- they listen on `localhost` by default: use `-H` with the address of the network interface that needs it
+  (`0.0.0.0` only if every network of the host is trusted);
+- they listen on port 502 by default, the standard Modbus/TCP port, like the clients. On Linux, a port below 1024
+  needs a privilege: never run them as root (or with sudo), use a free port (`-p 5020`) or give the
+  `CAP_NET_BIND_SERVICE` capability to a dedicated venv (see the examples README of pyModbusTCP);
 - `-A/--allow` restricts the clients to some IP addresses or networks, `--read-only` refuses every write;
 - the TCP to RTU gateway only relays the standard data functions by default (no diagnostics, file records or vendor
   functions): `--functions` sets the list;

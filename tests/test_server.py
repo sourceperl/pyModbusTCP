@@ -2371,3 +2371,17 @@ class TestLogThrottle(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestListenErrorText(unittest.TestCase):
+    """The message of a failed listen: the address and the reason, the way out for a privileged port (never root)."""
+
+    def test_privileged_port(self) -> None:
+        from pyModbusTCP.server._validators import listen_error_text
+        text = listen_error_text('localhost', 502, PermissionError(13, 'Permission denied'))
+        self.assertTrue(text.startswith("can't listen on localhost port 502: Permission denied (a port below 1024"))
+        self.assertIn('never run the server as root', text)
+        # another error, or a port that needs no privilege: the address and the reason only
+        self.assertEqual(listen_error_text('::1', 5020, OSError(98, 'Address already in use')),
+                         "can't listen on ::1 port 5020: Address already in use")
+        self.assertNotIn('privilege', listen_error_text('localhost', 5020, PermissionError(13, 'Permission denied')))

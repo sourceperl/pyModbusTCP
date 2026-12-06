@@ -61,7 +61,8 @@ def update_measurements(t: float) -> None:
         regs.write_float32(4, voltage * current)
 
 
-if __name__ == '__main__':
+def parse_args() -> tuple[argparse.ArgumentParser, argparse.Namespace]:
+    """The options of the command line, checked (an error exits with the usage)."""
     # parse args
     parser = argparse.ArgumentParser()
     parser.add_argument('-H', '--host', type=str, default='localhost', help='Host (default: localhost)')
@@ -76,6 +77,11 @@ if __name__ == '__main__':
         parser.error(f'--dual-stack needs --host :: (on {args.host}, no IPv4 client can reach the server)')
     if ':' in args.host and not args.ipv6:
         parser.error(f'--host {args.host} is an IPv6 address: add -6')
+    return parser, args
+
+
+if __name__ == '__main__':
+    parser, args = parse_args()
 
     valve.subscribe(on_valve_command)
 
@@ -86,7 +92,11 @@ if __name__ == '__main__':
     except ValueError as e:
         # the other mistakes of the options, like -6 with an IPv4 --host
         parser.error(str(e))
-    server.start()
+    try:
+        server.start()
+    except ModbusServer.NetworkError as e:
+        # can't listen: the reason and the way out (like port 502 without the privilege of Linux)
+        parser.exit(1, f'{parser.prog}: error: {e}\n')
     try:
         while server.is_running:
             update_measurements(time.time())

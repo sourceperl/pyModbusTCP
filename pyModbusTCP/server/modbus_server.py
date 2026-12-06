@@ -588,7 +588,7 @@ class ModbusServer:
                 if tcp_server is not None:
                     tcp_server.server_close()
                 if isinstance(e, OSError):
-                    raise NetworkError(e) from e
+                    raise NetworkError(_validators.listen_error_text(self.host, self.port, e)) from e
                 raise
             logger.info('Listening on %s:%d', *tcp_server.server_address[:2])
             if self._allowed_networks == ():

@@ -19,21 +19,22 @@ Modbus/TCP has no authentication: any client that can reach the server can read 
   --max-connections (default 128). An IPv6 client host is a /64 network (--ipv6-host-prefix). With
   --max-connections reached, a new client takes the place of the most idle session (one that never sent a
   request first), never of a session processing a request; --no-evict-idle refuses it instead.
-- The default port is 5020: port 502 is a privileged port on Unix systems. Never run this command as root (or
-  with sudo) to listen on it, give the CAP_NET_BIND_SERVICE capability to the Python interpreter of a dedicated
-  virtual environment instead (see the pyModbusTCP examples README).
+- The default port is 502, the standard Modbus/TCP port. On Linux, a port below 1024 needs a privilege: never run
+  this command as root (or with sudo) to listen on it. Use a free port (-p 5020), or give the CAP_NET_BIND_SERVICE
+  capability to the Python interpreter of a dedicated virtual environment (see the pyModbusTCP examples README).
 
 USAGE
 -----
-$ mbtcp-server                                       # localhost, port 5020
+$ mbtcp-server                                       # localhost, port 502 (Linux: the capability, see above)
+$ mbtcp-server -p 5020                               # a port that needs no privilege
 $ mbtcp-server -H 192.168.1.10 -A 192.168.1.0/24 --read-only --log-changes
-$ mbtcp-server -p 502                                # needs the CAP_NET_BIND_SERVICE capability
 """
 
 import argparse
 import logging
 import sys
 
+from ..constants import MODBUS_PORT
 from ..server import ChangeEvent, MemoryStore, ModbusServer, Space
 from ._common import (
     DUAL_STACK_HELP,
@@ -52,7 +53,8 @@ from ._common import (
 
 logger = logging.getLogger('mbtcp-server')
 
-DEFAULT_PORT = 5020
+# the standard Modbus/TCP port, like the clients (mbtcp-client): a clear message without the privilege of Linux
+DEFAULT_PORT = MODBUS_PORT
 
 
 # --log-changes: a range of more values than this is logged as one line (a write of 1968 coils would be 1968 lines:
@@ -126,7 +128,8 @@ def serve(server: ModbusServer, args: argparse.Namespace) -> int:
             # blocking call, returns when the server is stopped
             server.start()
         except ModbusServer.NetworkError as e:
-            logger.critical('Unable to listen on %s port %d: %s', args.host, args.port, e)
+            # the message gives the address, the reason and the way out (see listen_error_text())
+            logger.critical('%s', e)
             if is_permission_error(e) and args.port < 1024:
                 logger.critical('Port %d is privileged: %s', args.port, PORT_502_HELP)
             return 2

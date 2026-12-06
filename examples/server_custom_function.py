@@ -98,5 +98,8 @@ if __name__ == '__main__':
     server.function(0x06)(write_setpoint)
     try:
         server.start()
+    except ModbusServer.NetworkError as e:
+        # can't listen: the reason and the way out (like port 502 without the privilege of Linux)
+        parser.exit(1, f'{parser.prog}: error: {e}\n')
     except KeyboardInterrupt:
         pass

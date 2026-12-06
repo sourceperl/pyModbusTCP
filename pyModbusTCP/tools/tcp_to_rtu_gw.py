@@ -17,7 +17,7 @@ the other and returns the answer to the client::
        network                  this modbus gateway              serial line
     --------------       --------------------------------       -------------
       TCP client    -->  [ModbusServer]  [TcpToRtuWorker]  -->    RTU slave
-                            tcp/5020      to /dev/ttyUSB0
+                             tcp/502      to /dev/ttyUSB0
 
 HOW A REQUEST IS PROCESSED
 --------------------------
@@ -159,15 +159,16 @@ LIMITATIONS
 
 USAGE
 -----
-The default TCP port is 5020: port 502 (the standard Modbus/TCP port) is a
-privileged port on Unix systems. Never run this command as root (or with sudo)
-to listen on it: give the CAP_NET_BIND_SERVICE capability to the interpreter of
-a dedicated virtual environment (see "Listen on the standard Modbus port 502
-without root" in the pyModbusTCP examples README).
+The default TCP port is 502, the standard Modbus/TCP port. On Linux, a port
+below 1024 needs a privilege: never run this command as root (or with sudo) to
+listen on it. Use a free port (-p 5020), or give the CAP_NET_BIND_SERVICE
+capability to the interpreter of a dedicated virtual environment (see "Listen
+on the standard Modbus port 502 without root" in the pyModbusTCP examples
+README).
 The user also needs access to the serial port (on Debian: group "dialout").
 
 Open /dev/ttyUSB0 at 115200 bauds and relay Modbus/TCP requests (on localhost,
-port 5020) to RTU slave(s):
+port 502) to RTU slave(s):
 $ mbtcp-tcp2rtu --baudrate 115200 /dev/ttyUSB0
 
 Same, reachable from one network only, read-only, 8E1 serial format:
@@ -251,6 +252,7 @@ from ..constants import (
     GET_COMM_EVENT_LOG,
     MASK_WRITE_REGISTER,
     MEI_TYPE_READ_DEVICE_ID,
+    MODBUS_PORT,
     READ_COILS,
     READ_DISCRETE_INPUTS,
     READ_EXCEPTION_STATUS,
@@ -984,7 +986,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument('device', type=str, help='serial device (like /dev/ttyUSB0)')
     parser.add_argument('-H', '--host', type=str, default='localhost',
                         help='listen address (default: localhost), 0.0.0.0 for every IPv4 interface')
-    parser.add_argument('-p', '--port', type=tcp_port, default=5020, help='TCP port (default: 5020)')
+    parser.add_argument('-p', '--port', type=tcp_port, default=MODBUS_PORT, help=f'TCP port (default: {MODBUS_PORT})')
     parser.add_argument('-6', '--ipv6', action='store_true', help='use IPv6 (like -6 -H ::1)')
     parser.add_argument('--dual-stack', action='store_true', help=DUAL_STACK_HELP)
     parser.add_argument('-A', '--allow', action='append', type=ip_or_network, metavar='IP_OR_NETWORK',
@@ -1089,7 +1091,8 @@ def main(argv: list[str] | None = None) -> int:
         logger.critical('Serial device error: %r', e)
         return 1
     except ModbusServer.Error as e:
-        logger.critical('Modbus server error: %r', e)
+        # a failed listen: the address, the reason and the way out (see listen_error_text())
+        logger.critical('Modbus server error: %s', e)
         if is_permission_error(e) and args.port < 1024:
             logger.critical('Port %d is privileged: %s', args.port, PORT_502_HELP)
         return 2

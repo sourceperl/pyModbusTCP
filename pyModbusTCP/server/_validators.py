@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import ipaddress
 import math
 from collections.abc import Callable, Iterable, Mapping
@@ -80,6 +81,19 @@ def check_dual_stack_host(host: str, dual_stack: bool) -> None:
         return
     raise ValueError(f'dual_stack needs host \'::\' (every IPv6 and IPv4 interface): on {host!r} no IPv4 client can '
                      'reach the server (listen on \'0.0.0.0\' or an IPv4 address with a second server for that)')
+
+
+def listen_error_text(host: str, port: int, error: OSError) -> str:
+    """The message of a failed listen: the address, the reason, and the way out for a privileged port.
+
+    Never a hint to run the server as root (or with sudo): a flaw of the process would give the host to any client.
+    """
+    text = f"can't listen on {host} port {port}: {error.strerror or error}"
+    if (isinstance(error, PermissionError) or error.errno == errno.EACCES) and 0 < port < 1024:
+        text += (' (a port below 1024 needs a privilege on Linux: never run the server as root, use a free port '
+                 'like 5020, or give the CAP_NET_BIND_SERVICE capability to the Python interpreter of a dedicated '
+                 'venv, see "Port 502 without root" in the docs)')
+    return text
 
 
 def validate_port(port: int) -> int:

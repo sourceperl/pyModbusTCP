@@ -181,6 +181,12 @@ Revision history for pyModbusTCP
     - tools/check_updates.sh, tools/update_constraints.sh: PyPI only (no configuration file of pip, PIP_CONFIG_FILE
       set to os.devnull, no index variable, uv --no-config): an index of the configuration (piwheels in the
       /etc/pip.conf of Raspberry Pi OS) has no upload time for --uploaded-prior-to.
+    - mbtcp-server, mbtcp-tcp2rtu: the default port is 502, the standard Modbus/TCP port, like the clients and
+      ModbusServer (was 5020). On Linux, a port below 1024 needs a privilege: -p 5020, or the capability of a
+      dedicated venv, never root. ModbusServer.start(): the NetworkError of a failed listen gives the address, the
+      reason and, for a privileged port, the way out ("can't listen on localhost port 502: Permission denied (a
+      port below 1024 needs a privilege on Linux...)"), not only "[Errno 13] Permission denied". The server
+      examples print it and exit with status 1, without a traceback.
     - docs: mbtcp-client messages name -T/-B (the byte order option is -B since -b went), the memory of the queue of
       the threaded listeners is about 15 MB at most (server guide, like SECURITY.md), the connect retries wait a
       random time between half and all of the delay (client guide, docstring), comments of server/_transport.py.
