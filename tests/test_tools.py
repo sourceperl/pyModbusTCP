@@ -2275,11 +2275,13 @@ def test_help_and_version(command: str) -> None:
 
 
 def test_dispatcher_usage() -> None:
+    # the help asked for on stdout, a usage error on stderr (like argparse)
     for args, status in (([], 2), (['--help'], 0), (['unknown'], 2)):
         proc = subprocess.run([sys.executable, '-m', 'pyModbusTCP.tools'] + args, check=False,
                               capture_output=True, text=True, timeout=30)
         assert proc.returncode == status, args
-        assert 'usage: python -m pyModbusTCP.tools' in proc.stdout + proc.stderr
+        assert 'usage: python -m pyModbusTCP.tools' in (proc.stderr if status else proc.stdout), args
+        assert (proc.stdout if status else proc.stderr) == '', args
     for option in ('-v', '--version'):
         proc = subprocess.run([sys.executable, '-m', 'pyModbusTCP.tools', option], check=False,
                               capture_output=True, text=True, timeout=30)

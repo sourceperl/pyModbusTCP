@@ -61,12 +61,17 @@ def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
     commands = ','.join(COMMANDS)
     usage = f'usage: python -m pyModbusTCP.tools [-h] [-v] {{{commands}}} [ARGS...]'
-    if not args or args[0] in ('-h', '--help'):
+    # like argparse: the help asked for goes to stdout (status 0), a usage error to stderr (status 2)
+    if not args:
+        print(usage, file=sys.stderr)
+        print('error: a command is required', file=sys.stderr)
+        return 2
+    if args[0] in ('-h', '--help'):
         print(usage)
         print('\nRun a pyModbusTCP command line tool, "COMMAND --help" for its options.')
         print('\noptions:\n  -h, --help     show this help message and exit'
               '\n  -v, --version  show the version of pyModbusTCP and exit')
-        return 0 if args else 2
+        return 0
     if args[0] in ('-v', '--version'):
         # imported here: the dispatcher stays light (a tool module is only imported when it is run)
         from ._common import version_text
