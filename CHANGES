@@ -188,7 +188,9 @@ Revision history for pyModbusTCP
       /etc/pip.conf of Raspberry Pi OS) has no upload time for --uploaded-prior-to.
     - mbtcp-client: --serial DEVICE sends the requests to a Modbus/RTU slave on a serial line (-u is its address,
       -b/--parity/--stopbits/-e and the RS-485 options set the line), every command works the same way; needs
-      pyserial. mbtcp-rtu-scan prints this command too for the slave found.
+      pyserial. mbtcp-rtu-scan prints this command too for the slave found. --echo skips the local echo of an
+      adapter (default: no echo, never detected): a copy of the request was always skipped as an echo, but it is the
+      response of 0x05 and 0x06, write-coil and write-register ended in a timeout without an echo adapter.
     - mbtcp-server: -p 0 listens on a free port chosen by the system, given by the "Listening on host:port" log.
     - constants: the max quantities of a request (MAX_READ_BITS, MAX_READ_REGS, MAX_WRITE_BITS, MAX_WRITE_REGS,
       MAX_WRITE_READ_REGS) and BROADCAST_FUNCTION_CODES, defined once for the client, the server and the tools (they

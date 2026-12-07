@@ -184,6 +184,9 @@ def add_serial_args(parser: argparse.ArgumentParser) -> None:
     group.add_argument('-e', '--eof', type=positive_float, default=None,
                        help='end of frame delay in s (default: 3.5 chars of the baud rate, '
                             f'at least {MIN_EOF_DELAY:.3f} s)')
+    group.add_argument('--echo', action='store_true',
+                       help='the adapter returns each frame sent (local echo of some RS-485 adapters): skip it '
+                            'before the response (default: no echo)')
     add_rs485_args(parser)
 
 
@@ -192,7 +195,7 @@ def check_transport_args(parser: argparse.ArgumentParser, args: argparse.Namespa
     check_rs485_args(parser, args)
     if args.serial is None:
         serial_options = {'-b/--baudrate': args.baudrate, '--parity': args.parity, '--stopbits': args.stopbits,
-                          '-e/--eof': args.eof, '--rs485': args.rs485 or None}
+                          '-e/--eof': args.eof, '--echo': args.echo or None, '--rs485': args.rs485 or None}
         for name, value in serial_options.items():
             if value is not None:
                 parser.error(f'{name} needs --serial')

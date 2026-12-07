@@ -46,10 +46,16 @@ class RTUClient(ModbusClient):
     :param timeout: the response time of the slave (s), from the end of the request
     :param end_of_frame: the silence that ends a frame (s), None for the 3.5 chars of the baud rate (at least
         MIN_EOF_DELAY)
+    :param echo: the adapter returns each frame sent (local echo of some RS-485 adapters): skipped before the
+        response. False (default): no echo, nothing is skipped
     """
 
-    def __init__(self, port: Serial, slave_address: int, timeout: float, end_of_frame: float | None = None) -> None:
+    def __init__(self, port: Serial, slave_address: int, timeout: float, end_of_frame: float | None = None,
+                 echo: bool = False) -> None:
         super().__init__(unit_id=slave_address, timeout=timeout)
+        #: the local echo of the adapter is skipped (set by the echo argument, never detected: the response of 0x05
+        #: and 0x06 is a copy of the request, an echo can't be told from it)
+        self.echo = echo
         self._serial = port
         char_time = t35(port.baudrate, port.bytesize, port.parity, port.stopbits) / 3.5
         # silence of the bus between two frames, and the one that ends a frame received
@@ -141,8 +147,9 @@ class RTUClient(ModbusClient):
         (a late response to a previous one, another master), is ignored until the deadline of the request."""
         while True:
             raw = self._read_frame()
-            # an adapter with a local echo (some RS-485 adapters) returns the request first
-            if raw.startswith(self._request.raw):
+            # an adapter with a local echo (echo=True, --echo) returns the request first. Without echo, a copy of the
+            # request is the response of 0x05 and 0x06: it was skipped too, these requests ended in a timeout
+            if self.echo and raw.startswith(self._request.raw):
                 raw = raw[len(self._request.raw):] or self._read_frame()
             if not raw:
                 raise NetworkError(MB_TIMEOUT_ERR, 'no response from the slave')
@@ -181,7 +188,7 @@ def open_rtu_client(args: argparse.Namespace) -> RTUClient:
                   stopbits=args.stopbits)
     try:
         setup_rs485(port, args)
-        return RTUClient(port, args.unit_id, args.timeout, args.eof)
+        return RTUClient(port, args.unit_id, args.timeout, args.eof, echo=args.echo)
     except BaseException:
         port.close()
         raise

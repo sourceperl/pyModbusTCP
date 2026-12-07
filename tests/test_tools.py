@@ -2191,9 +2191,83 @@ class OtherSlaveFirst(SlavesSerial):
         return data
 
 
+class WritingSlave(SlavesSerial):
+    """Slave 17 at 19200 8E1 that also answers the writes of one coil or register (0x05, 0x06) with a copy of the
+    request, as the spec says. With late=True, the response comes after a silence that ends the echo (a slow slave
+    behind an echo adapter): the echo and the response are two frames."""
+
+    def __init__(self, echo: bool = False, late: bool = False) -> None:
+        super().__init__(echo=echo)
+        self.baudrate, self.parity = 19200, 'E'
+        self.late = late
+        self.pending = bytearray()
+        self.silence = False
+
+    def write(self, data: bytes) -> int:
+        if data[0] == 17 and data[1] in (5, 6) and crc16(data) == 0:
+            self.requests.append((self.baudrate, self.parity, self.stopbits, bytes(data)))
+            if self.echo:
+                self.buffer += data
+            if self.late and self.echo:
+                self.pending, self.silence = bytearray(data), True
+            else:
+                self.buffer += data
+            return len(data)
+        return super().write(data)
+
+    def read(self, size: int = 1) -> bytes:
+        data = super().read(size)
+        if not data and self.silence:
+            # the silence after the echo, then the response of the slave
+            self.silence = False
+            self.buffer += self.pending
+            self.pending = bytearray()
+        return data
+
+
+@pytest.mark.parametrize('echo, late, extra', [
+    (False, False, []),                # no echo (default): the copy is the response (was a timeout)
+    (True, False, ['--echo']),         # echo and response read as one frame
+    (True, True, ['--echo']),          # echo, silence, response: two frames
+])
+@pytest.mark.parametrize('command', [['write-coil', '3', 'on'], ['write-register', '3', '255']])
+def test_client_serial_single_writes(echo: bool, late: bool, extra: list[str], command: list[str],
+                                     capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    """mbtcp-client --serial write-coil / write-register: their response is a copy of the request, it was always
+    skipped as a local echo of the adapter (a timeout without an echo adapter)."""
+    pytest.importorskip('serial')
+    from pyModbusTCP.tools import _rtu_client
+    port = WritingSlave(echo=echo, late=late)
+    monkeypatch.setattr(_rtu_client, 'Serial', lambda **_kwargs: port)
+    result = run_client(capsys, ['--serial', 'COM9', '-b', '19200', '--parity', 'E', '-t', '0.2', '-u', '17'] + extra
+                        + command)
+    assert result[0] == 0, result
+    assert not port.buffer and not port.pending  # every byte of the slave was read: none left for the next request
+
+
+def test_rtu_client_echo_is_a_setting() -> None:
+    """The echo is only skipped when set (echo=True, --echo): never detected, a read with an echo doesn't set it."""
+    pytest.importorskip('serial')
+    from pyModbusTCP.tools._rtu_client import RTUClient
+    port = WritingSlave(echo=True, late=True)
+    client = RTUClient(port, 17, timeout=0.2)  # type: ignore[arg-type]
+    assert client.read_holding_registers(0) is None  # echo and response read as one frame: a bad frame
+    assert client.echo is False
+    client.echo = True
+    assert client.read_holding_registers(0) == [1234]
+    assert client.write_single_register(3, 255) is True
+    assert not port.buffer and not port.pending
+
+
+def test_client_echo_needs_serial(capsys: pytest.CaptureFixture[str]) -> None:
+    result = run_client(capsys, ['--echo', 'read-holding', '0'])
+    assert result[0] == 2 and '--echo needs --serial' in result[2]
+
+
 @pytest.mark.parametrize('port, args, status, output', [
     (SlavesSerial(), ['-u', '17', 'read-holding', '0'], 0, '0 1234'),
-    (SlavesSerial(echo=True), ['-u', '17', 'read-coils', '0'], 0, '0 1'),
+    (SlavesSerial(echo=True), ['-u', '17', '--echo', 'read-coils', '0'], 0, '0 1'),
+    (SlavesSerial(echo=True), ['-u', '17', 'read-coils', '0'], 1, 'bad CRC'),  # an echo needs --echo
     (OtherSlaveFirst(), ['-u', '17', 'read-holding', '0'], 0, '0 1234'),
     (SlavesSerial(), ['-u', '5', 'read-holding', '0'], 1, 'exception 0x02 (illegal data address)'),
     (SlavesSerial(), ['-u', '9', 'read-holding', '0'], 1, 'recv timeout'),

@@ -168,8 +168,10 @@ the end of the request. The serial format is set by ``-b``/``--baudrate`` (defau
 least 0.020 s), and the RS-485 options are the ones of the gateways.
 
 A frame of another slave, or that is not the response of the request (a late response, another master on the line),
-is ignored until the timeout; a frame with a bad CRC fails the request ("bad CRC on receive frame"). The local echo of
-some RS-485 adapters is skipped. ``-H``, ``-p``, ``-4`` and ``-6`` are refused with ``--serial``, the serial options
+is ignored until the timeout; a frame with a bad CRC fails the request ("bad CRC on receive frame"). An adapter that
+returns each frame sent (the local echo of some RS-485 adapters) needs ``--echo``: the echo is then skipped before the
+response. Without ``--echo`` (the default), there is no echo: it is never detected, since the response of
+``write-coil`` and ``write-register`` is a copy of the request. ``-H``, ``-p``, ``-4`` and ``-6`` are refused with ``--serial``, the serial options
 without it. A broadcast (address 0) is not available: use ``mbtcp-tcp2rtu --allow-broadcast``.
 
 Find the settings of a slave with mbtcp-rtu-scan
