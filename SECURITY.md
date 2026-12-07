@@ -257,7 +257,7 @@ the connections of the previous one are fully closed by the system.
 - A transaction holds the lock of the whole data store: a mapped function or a check of the application that blocks
   (a device that doesn't answer) makes every request of every client wait. Keep them fast (see the server guide):
   a transaction that holds the lock 1 s or more is logged (`MemoryStore.slow_transaction`), and
-  `MemoryStore.lock_timeout` (no limit by default) answers exception 0x06 (slave device busy) to a request that
+  `MemoryStore.lock_timeout` (0.5 s by default, `None` for no limit) answers exception 0x06 (slave device busy) to a request that
   can't get the lock in time.
 - An unexpected exception raised by user code (function handler, fallback, store wrapper, mapped range) is
   logged and answered with a "slave device failure" exception, the session is kept. Every value written by the

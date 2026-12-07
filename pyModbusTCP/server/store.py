@@ -390,7 +390,7 @@ class MemoryStore(DataStore):
     # defaults of the settings below (properties, checked when set)
     _notify_queue_size: int = 10_000
     _notify_queue_values: int = 200_000
-    _lock_timeout: float | None = None
+    _lock_timeout: float | None = 0.5
     _slow_transaction: float = 1.0
 
     @property
@@ -427,7 +427,8 @@ class MemoryStore(DataStore):
 
     @property
     def lock_timeout(self) -> float | None:
-        """Max time (s) that a client request waits for the lock of the store, None (default) to wait without limit.
+        """Max time (s) that a client request waits for the lock of the store (default 0.5 s), None to wait without
+        limit.
 
         A transaction holds the lock of the whole store (every space, every client): a mapped function or a check
         that blocks (a device that doesn't answer) would make every request of every client wait with it, the server
@@ -435,6 +436,11 @@ class MemoryStore(DataStore):
         device busy) at once, logged. The application (store.app) always waits. Only a limit: the transaction that
         blocks still holds the lock, until its function returns. A number from 0 (a single try) to
         threading.TIMEOUT_MAX, or None.
+
+        The default is below the timeout of most clients (often 1 s): they get exception 0x06 rather than a timeout
+        (and its retries, which would wait behind the lock too). A transaction in memory holds the lock less than a
+        millisecond: the limit is only reached by user code that blocks (keep it shorter than half the shortest
+        timeout of the clients).
 
         :raises TypeError: if not a number or None
         :raises ValueError: if negative, NaN or over threading.TIMEOUT_MAX

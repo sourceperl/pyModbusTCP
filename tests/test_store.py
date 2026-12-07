@@ -376,9 +376,9 @@ class TestStoreLock(unittest.TestCase):
         self.assertTrue(taken.wait(5.0))
         return release, thread
 
-    def test_no_limit_by_default(self) -> None:
+    def test_no_limit(self) -> None:
         store = MemoryStore(10)
-        self.assertIsNone(store.lock_timeout)
+        store.lock_timeout = None
         release, thread = self.hold_lock(store)
         threading.Timer(0.2, release.set).start()
         start = time.monotonic()
@@ -386,6 +386,22 @@ class TestStoreLock(unittest.TestCase):
             tx.read(Space.COILS, 0)
         self.assertGreaterEqual(time.monotonic() - start, 0.15)
         thread.join(5.0)
+
+    def test_default_limit(self) -> None:
+        """0.5 s by default: below the timeout of most clients, which get exception 0x06 rather than a timeout."""
+        store = MemoryStore(10)
+        self.assertEqual(store.lock_timeout, 0.5)
+        release, thread = self.hold_lock(store)
+        try:
+            start = time.monotonic()
+            with self.assertLogs('pyModbusTCP.server', 'WARNING'), self.assertRaises(SlaveDeviceBusy), \
+                    store.transaction(client_ctx()):
+                self.fail('no transaction without the lock')  # pragma: no cover
+            self.assertGreaterEqual(time.monotonic() - start, 0.45)
+            self.assertLess(time.monotonic() - start, 2.0)
+        finally:
+            release.set()
+            thread.join(5.0)
 
     def test_client_request_gets_busy(self) -> None:
         store = MemoryStore(10)
@@ -1088,7 +1104,7 @@ class TestStoreSettings(unittest.TestCase):
     def test_defaults(self) -> None:
         store = MemoryStore(1)
         self.assertEqual((store.notify_queue_size, store.notify_queue_values), (10_000, 200_000))
-        self.assertIsNone(store.lock_timeout)
+        self.assertEqual(store.lock_timeout, 0.5)
         self.assertEqual(store.slow_transaction, 1.0)
 
     def test_valid_values(self) -> None:

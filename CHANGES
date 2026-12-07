@@ -160,9 +160,9 @@ Revision history for pyModbusTCP
       written on the serial line): with a byte count larger than the data of the quantity, a slave that ends a frame
       by the quantity would take the rest of the data for a hidden request to any slave, for any function.
     - server, MemoryStore: a transaction that holds the lock of the store slow_transaction (1 s) or more is logged;
-      lock_timeout (default None, no limit) bounds the wait of a client request for the lock, exception 0x06 (slave
-      device busy) beyond, logged: a mapped function or a check that blocks no longer makes the whole server mute
-      without a trace. Server guide: never wait for a device in a mapped function (poll it in a thread).
+      lock_timeout (default 0.5 s, below the timeout of most clients; None: no limit, the wait of 0.4.0a4) bounds the
+      wait of a client request for the lock, exception 0x06 (slave device busy) beyond, logged: a mapped function or
+      a check that blocks no longer makes the whole server mute without a trace. Server guide: never wait for a device in a mapped function (poll it in a thread).
     - server, MemoryStore: notify_queue_size, notify_queue_values, lock_timeout and slow_transaction are properties,
       checked when set (TypeError or ValueError, nothing changed), like the settings of ModbusServer: a lock_timeout
       over threading.TIMEOUT_MAX (or not a number) made every request of every client fail with exception 0x04, a

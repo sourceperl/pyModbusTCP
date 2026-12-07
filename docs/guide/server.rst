@@ -244,8 +244,10 @@ make the whole server mute. Read such a device in a thread of the application, a
 
 A transaction that holds the lock 1 s or more is logged (``MemoryStore.slow_transaction``). ``MemoryStore.lock_timeout``
 bounds the wait of a client request for the lock: a request that can't get it in time gets exception 0x06 (slave
-device busy) at once, logged, and the server keeps answering the other requests as soon as the lock is free (default
-``None``: no limit). The application (``store.app``) always waits. The same holds for the check functions of
+device busy) at once, logged, and the server keeps answering the other requests as soon as the lock is free. The
+default, 0.5 s, is below the timeout of most clients (often 1 s): they get the exception rather than a timeout. A
+transaction in memory holds the lock less than a millisecond, so only user code that blocks reaches it (``None``: no
+limit). The application (``store.app``) always waits. The same holds for the check functions of
 ``Guard`` and ``AccessControl``, which also run in the transaction.
 
 A ``write`` function runs in the transaction of the request, and the store accesses it does join this transaction:
