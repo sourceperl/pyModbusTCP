@@ -441,7 +441,7 @@ def scan(port: Serial, args: argparse.Namespace) -> int:
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     # the frames are only logged in debug mode
-    setup_logging(args.debug)
+    setup_logging(args.debug, logger)
     port = None
     try:
         port = Serial(port=args.device, bytesize=8)

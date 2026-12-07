@@ -47,16 +47,21 @@ PORT_502_HELP = ('see "Listen on the standard Modbus port 502 without root" in t
                  '(https://github.com/sourceperl/pyModbusTCP/tree/master/examples)')
 
 
-def setup_logging(debug: bool) -> None:
-    """Configure the logs of a command line tool (server, gateways, scanner): timestamped lines on stderr, INFO, or
+LOG_FORMAT = '%(asctime)s.%(msecs)03d %(levelname)-8s [%(name)-20s] %(message)s'
+
+
+def setup_logging(debug: bool, tool_logger: logging.Logger, *, level: int = logging.INFO,
+                  fmt: str = LOG_FORMAT) -> None:
+    """Configure the logs of a command line tool: timestamped lines on stderr (fmt), level (INFO by default), or
     DEBUG with -d (every frame and session event of the library).
 
-    The level is also set on the pyModbusTCP logger (the library and the tools): it applies even when the root logger
+    The level is also set on the pyModbusTCP logger (the library) and on the logger of the tool (tool_logger, named
+    after the command, like mbtcp-server: outside the pyModbusTCP hierarchy): it applies even when the root logger
     already has a handler, and basicConfig() changes nothing (like a tool run by an application or a test)."""
-    level = logging.DEBUG if debug else logging.INFO
-    logging.basicConfig(level=level, format='%(asctime)s.%(msecs)03d %(levelname)-8s [%(name)-20s] %(message)s',
-                        datefmt='%Y-%m-%d %H:%M:%S')
-    logging.getLogger('pyModbusTCP').setLevel(level)
+    level = logging.DEBUG if debug else level
+    logging.basicConfig(level=level, format=fmt, datefmt='%Y-%m-%d %H:%M:%S')
+    for name in ('pyModbusTCP', tool_logger.name):
+        logging.getLogger(name).setLevel(level)
 
 
 def version_text(prog: str) -> str:

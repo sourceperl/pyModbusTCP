@@ -561,7 +561,7 @@ def main(argv: list[str] | None = None) -> int:
     check_rs485_args(parser, args)
     check_ip_version_args(parser, args)
 
-    setup_logging(args.debug)
+    setup_logging(args.debug, logger)
 
     serial_port = None
     mbus_cli = None

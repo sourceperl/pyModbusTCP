@@ -2,6 +2,7 @@
 
 import argparse
 import contextlib
+import importlib
 import logging
 import os
 import queue
@@ -23,7 +24,7 @@ from pyModbusTCP.constants import VERSION
 from pyModbusTCP.server import DeviceIdentification, MemoryStore, ModbusServer, Space
 from pyModbusTCP.tools import _entry
 from pyModbusTCP.tools import client as cli_tool
-from pyModbusTCP.tools._common import FunctionFilter, is_permission_error
+from pyModbusTCP.tools._common import FunctionFilter, is_permission_error, setup_logging
 from pyModbusTCP.utils import crc16
 
 
@@ -385,6 +386,33 @@ def test_server_log_changes(caplog: pytest.LogCaptureFixture) -> None:
     lines = [r.getMessage() for r in caplog.records if r.name == 'mbtcp-server']
     assert lines == ['Coils @100..2067: 1968 written, 1000 changed (from 10.0.0.5)',
                      'Holding register @3: 0 -> 1 (from 10.0.0.5)', 'Holding register @4: 0 -> 1 (from 10.0.0.5)']
+
+
+@pytest.mark.parametrize('module', ['server', 'tcp_to_rtu_gw', 'rtu_to_tcp_gw', 'rtu_scan', 'client'])
+def test_setup_logging_sets_the_tool_logger(module: str) -> None:
+    """-d applies to the logger of the tool (mbtcp-server...), outside the pyModbusTCP hierarchy, even when the root
+    logger already has a handler (basicConfig() changes nothing): it stayed at the level of the root logger."""
+    tool_logger = importlib.import_module(f'pyModbusTCP.tools.{module}').logger
+    names = ('pyModbusTCP', 'pyModbusTCP.server', tool_logger.name)
+    root = logging.getLogger()
+    saved = [(logging.getLogger(n), logging.getLogger(n).level) for n in ('pyModbusTCP', tool_logger.name)]
+    saved_root = (root.level, root.handlers[:])
+    handler = logging.NullHandler()
+    try:
+        root.addHandler(handler)
+        root.setLevel(logging.WARNING)
+        setup_logging(True, tool_logger)
+        assert [logging.getLogger(n).getEffectiveLevel() for n in names] == [logging.DEBUG] * 3
+        setup_logging(False, tool_logger)
+        assert [logging.getLogger(n).getEffectiveLevel() for n in names] == [logging.INFO] * 3
+        setup_logging(False, tool_logger, level=logging.WARNING)
+        assert logging.getLogger(tool_logger.name).getEffectiveLevel() == logging.WARNING
+        assert root.level == logging.WARNING  # the root logger of the application is left as it is
+    finally:
+        root.removeHandler(handler)
+        root.setLevel(saved_root[0])
+        for log, level in saved:
+            log.setLevel(level)
 
 
 def test_server_serve_sigterm_handler() -> None:

@@ -145,7 +145,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     check_listen_args(parser, args)
-    setup_logging(args.debug)
+    setup_logging(args.debug, logger)
     store = MemoryStore()
     if args.log_changes:
         # threaded: the log never delays the response of a client

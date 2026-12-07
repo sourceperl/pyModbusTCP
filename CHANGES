@@ -193,8 +193,11 @@ Revision history for pyModbusTCP
     - constants: the max quantities of a request (MAX_READ_BITS, MAX_READ_REGS, MAX_WRITE_BITS, MAX_WRITE_REGS,
       MAX_WRITE_READ_REGS) and BROADCAST_FUNCTION_CODES, defined once for the client, the server and the tools (they
       were repeated under other names, or as literal values).
-    - mbtcp-tcp2rtu, mbtcp-rtu2tcp: the logs are set up like mbtcp-server and mbtcp-rtu-scan (one setup_logging()
-      for the four tools), the level also set on the pyModbusTCP logger.
+    - mbtcp-tcp2rtu, mbtcp-rtu2tcp, mbtcp-client: the logs are set up like mbtcp-server and mbtcp-rtu-scan (one
+      setup_logging() for the five tools), the level also set on the pyModbusTCP logger and on the logger of the tool
+      (mbtcp-server, mbtcp-tcp2rtu..., outside the pyModbusTCP hierarchy): -d applies to the messages of the tool too
+      when the logs are already configured (a tool run by an application or a test), they stayed at the level of the
+      root logger.
     - server, read device identification: the stream levels are cumulative, as in the spec ("in addition to"):
       READ_DEVICE_ID_REGULAR reads the objects 0x00 to 0x7F (not 0x03 to 0x7F only), READ_DEVICE_ID_EXTENDED 0x00 to
       0xFF; a stream access from an unknown object restarts at object 0, as the spec says (not at the first object of

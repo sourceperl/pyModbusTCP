@@ -114,6 +114,7 @@ from ._common import (
     client_timeout,
     positive_float,
     positive_int,
+    setup_logging,
     tcp_port,
     unit_id,
 )
@@ -1034,7 +1035,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     check_transport_args(parser, args)
     check_args(args)
-    logging.basicConfig(level=logging.DEBUG if args.debug else logging.WARNING, format='%(message)s')
+    setup_logging(args.debug, logger, level=logging.WARNING, fmt='%(message)s')
     try:
         client = make_client(args, parser)
         if client is None:
