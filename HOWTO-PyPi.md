@@ -86,7 +86,8 @@ the next number.
 1. Set `VERSION` (see "version numbers") and the first entry of `CHANGES` (the release date), check the docs pins,
    then build the packages locally with `tools/build_dist.sh -t`: the workflow runs the same checks, a failure there
    is found before the tag.
-2. Commit, push to master, wait for the workflow Tests.
+2. Commit, push to master, wait for the workflow Tests, then run the workflow Tests macOS on master (Actions tab, "Run
+   workflow"; without a macOS runner at GitHub, the job is cancelled before its first step: run it again later).
 3. Tag the commit with the version and push the tag:
 
    ```bash

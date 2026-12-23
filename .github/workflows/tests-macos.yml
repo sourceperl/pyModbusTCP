@@ -1,0 +1,75 @@
+# The tests on macOS, apart from tests.yml: once a week and on demand (Actions tab, "Tests macOS", "Run workflow"), like
+# before a release (HOWTO-PyPi.md).
+#
+# When GitHub has no macOS runner left, it cancels a job after about 15 minutes in the queue, before its first step
+# ("The job was not acquired by Runner of type hosted even after multiple attempts"): no setting of a workflow changes
+# this delay. In tests.yml, it made the run of a push or a pull request fail without any error in the code. Here, the
+# run fails too, but alone: run it again later ("Re-run failed jobs"). Any other failure is a real one.
+#
+# One job, so one runner to wait for (not 3): the oldest and the newest Python one after the other. The code is pure
+# Python, tests.yml runs every Python release on Linux and Windows.
+#
+# The actions and the Python tools are pinned like in tests.yml.
+
+name: Tests macOS
+
+on:
+  schedule:
+    # Sunday, 04:23 UTC: a quiet time, not on the hour (GitHub disables a schedule after 60 days without activity in a
+    # public repository, it is enabled again in the Actions tab)
+    - cron: "23 4 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# one run at a time, never two jobs waiting for a macOS runner
+concurrency:
+  group: tests-macos
+  cancel-in-progress: false
+
+jobs:
+  macos:
+    name: Tests and package (macOS)
+    runs-on: macos-latest
+    # from the start of the job, not the wait for a runner; a test that hangs is found after 120 s
+    # (faulthandler_timeout in pyproject.toml)
+    timeout-minutes: 45
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      with:
+        # the GITHUB_TOKEN is not kept in .git/config: no step needs to push
+        persist-credentials: false
+
+    - name: Set up Python 3.10
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+      with:
+        python-version: "3.10"
+    - name: Test with pytest (Python 3.10)
+      run: |
+        python -m pip install -r requirements/ci.txt
+        # no build isolation: the hatchling pinned in requirements/build.txt builds the package
+        python -m pip install --no-build-isolation ".[serial]"
+        python -m pytest
+
+    # the newest Python even if the tests failed on the oldest one: both results in one run
+    - name: Set up Python 3.14
+      if: ${{ !cancelled() }}
+      id: newest
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+      with:
+        python-version: "3.14"
+    - name: Test with pytest (Python 3.14)
+      if: ${{ !cancelled() && steps.newest.outcome == 'success' }}
+      id: tests
+      run: |
+        python -m pip install -r requirements/dev.txt
+        python -m pip install --no-build-isolation ".[serial]"
+        python -m pytest
+    - name: Type check, build and check the two packages (Python 3.14)
+      if: ${{ !cancelled() && steps.tests.outcome == 'success' }}
+      run: |
+        # mypy: the code of macOS (sys.platform); the linters run in tests.yml only, their result is the same here
+        mypy --strict pyModbusTCP
+        # the release script itself (with the bash 3.2 of macOS), without the release checks (-c), like in tests.yml
+        /bin/bash tools/build_dist.sh -p python -t -c
