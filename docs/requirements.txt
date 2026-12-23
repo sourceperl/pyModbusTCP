@@ -1,5 +1,8 @@
 sphinx==9.2.0
-sphinx-rtd-theme==3.1.0
+sphinx-rtd-theme==3.1.1
 myst-parser==5.2.0
+# a dependency of sphinx, pinned for a security fix (CVE-2026-144963, LaTeX writer: fixed in 0.23.1, allowed by
+# sphinx-rtd-theme 3.1.1 and later)
+docutils==0.23.1
 # the command line gateways need pyserial to show their --help (generated in tools.rst)
 pyserial==3.5
