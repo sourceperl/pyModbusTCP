@@ -4,7 +4,6 @@ import argparse
 import errno
 import ipaddress
 import logging
-import math
 import signal
 import sys
 import threading
@@ -109,33 +108,55 @@ def _port_number(value: str) -> int:
         raise argparse.ArgumentTypeError(f'{value!r} is not a port number') from None
 
 
-# upper bound of the delays given on the command line (timeouts, intervals): one day, far above any useful value, but
-# never "inf", "nan" or a number too large for time.sleep() and the socket/serial timeouts (OverflowError)
-MAX_DELAY = 86400.0
+# upper bound of the delays given on the command line (timeouts, intervals): less than an hour, the
+# bound of the ModbusClient timeout (MAX_TIMEOUT), one rule for every tool. Never "inf", "nan" or a number too large
+# for time.sleep() and the socket/serial timeouts (OverflowError).
+
+# upper bound of the idle timeout of a session (--idle-timeout): 4 h, a quiet client polling rarely keeps its session
+MAX_IDLE_TIMEOUT = 14400.0
+
+# upper bound of the end of frame delay (-e): the silence of 3.5 chars lasts 32 ms at 1200 baud, 1 s leaves room for
+# slow converters
+MAX_EOF_DELAY = 1.0
+
+
+def _seconds(value: str) -> float:
+    try:
+        return float(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f'{value!r} is not a number') from None
 
 
 def positive_float(value: str) -> float:
-    """argparse type: a number of seconds greater than 0 (at most MAX_DELAY)."""
-    try:
-        f_value = float(value)
-    except ValueError:
-        raise argparse.ArgumentTypeError(f'{value!r} is not a number') from None
-    # "not >": also refuses nan
-    if not f_value > 0 or not math.isfinite(f_value) or f_value > MAX_DELAY:
-        raise argparse.ArgumentTypeError(f'value must be greater than 0 and at most {MAX_DELAY:.0f} s')
+    """argparse type: a delay in s (timeout, interval): greater than 0 and less than MAX_TIMEOUT (an hour, like the
+    timeout of ModbusClient)."""
+    f_value = _seconds(value)
+    # "not >" and "not <": also refuse nan
+    if not f_value > 0 or not f_value < MAX_TIMEOUT:
+        raise argparse.ArgumentTypeError(f'value must be greater than 0 and less than {MAX_TIMEOUT:.0f} s')
     return f_value
 
 
 def client_timeout(value: str) -> float:
-    """argparse type: the timeout of a ModbusClient, in s: greater than 0 and less than MAX_TIMEOUT (an hour), checked
-    with the other options, not at the creation of the client."""
-    try:
-        f_value = float(value)
-    except ValueError:
-        raise argparse.ArgumentTypeError(f'{value!r} is not a number') from None
-    # "not >": also refuses nan
-    if not f_value > 0 or not f_value < MAX_TIMEOUT:
-        raise argparse.ArgumentTypeError(f'value must be greater than 0 and less than {MAX_TIMEOUT:.0f} s')
+    """argparse type: the timeout of a ModbusClient, in s: the rule of every delay (positive_float), checked with the
+    other options, not at the creation of the client."""
+    return positive_float(value)
+
+
+def idle_timeout(value: str) -> float:
+    """argparse type: the idle timeout of a client session (--idle-timeout), in s: greater than 0 and at most
+    MAX_IDLE_TIMEOUT (4 h)."""
+    f_value = _seconds(value)
+    if not 0 < f_value <= MAX_IDLE_TIMEOUT:  # also refuses nan
+        raise argparse.ArgumentTypeError(f'value must be greater than 0 and at most {MAX_IDLE_TIMEOUT:.0f} s (4 h)')
+    return f_value
+
+
+def eof_delay(value: str) -> float:
+    """argparse type: the end of frame delay of a serial line (-e), in s: greater than 0 and at most MAX_EOF_DELAY."""
+    f_value = _seconds(value)
+    if not 0 < f_value <= MAX_EOF_DELAY:  # also refuses nan
+        raise argparse.ArgumentTypeError(f'value must be greater than 0 and at most {MAX_EOF_DELAY:g} s')
     return f_value
 
 

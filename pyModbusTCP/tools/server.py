@@ -43,10 +43,10 @@ from ._common import (
     add_ipv6_host_prefix_arg,
     add_version_arg,
     check_listen_args,
+    idle_timeout,
     ip_or_network,
     is_permission_error,
     listen_port,
-    positive_float,
     positive_int,
     setup_logging,
     stop_on_sigterm,
@@ -109,8 +109,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument('--max-connections-per-host', type=positive_int, default=16,
                         help='max number of simultaneous connections of a client host (default: 16)')
     add_ipv6_host_prefix_arg(parser)
-    parser.add_argument('--idle-timeout', type=positive_float, default=300.0,
-                        help='close a client session without request after this delay in s (default: 300)')
+    parser.add_argument('--idle-timeout', type=idle_timeout, default=300.0,
+                        help='close a client session without request after this delay in s, at most 14400 (4 h) '
+                             '(default: 300)')
     parser.add_argument('--log-changes', action='store_true',
                         help='log the changes of the coils and holding registers done by the clients (a write of more '
                              f'than {LOG_CHANGES_DETAIL_MAX} values: one line with their number)')

@@ -354,7 +354,9 @@ The server and the TCP to RTU gateway are designed to be safe by default:
   a request of a standard function with a byte missing or bytes after its fields (a hidden frame for some slaves);
 - the RTU to TCP gateway applies the same function list (``--functions``, ``--read-only``) to the frames of the serial
   line, and never relays an invalid function code to the server;
-- the delays (``-t``, ``-e``, ``-i``...) must be greater than 0 and at most one day, the serial rate greater than 0.
+- the delays (``-t``, ``-i``...) must be greater than 0 and less than an hour (3600 s), the rule of the
+  ``ModbusClient`` timeout; ``--idle-timeout``, at most 4 h (14400 s); the end of frame delay ``-e``, at most 1 s; the
+  serial rate greater than 0.
 
 See also :doc:`../security`.
 

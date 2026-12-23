@@ -112,6 +112,7 @@ from ._common import (
     check_ip_version_args,
     check_rs485_args,
     client_timeout,
+    eof_delay,
     positive_float,
     positive_int,
     setup_logging,
@@ -181,7 +182,7 @@ def add_serial_args(parser: argparse.ArgumentParser) -> None:
     group.add_argument('-b', '--baudrate', type=positive_int, default=None, help='serial rate (default: 9600)')
     group.add_argument('--parity', choices=('N', 'E', 'O'), default=None, help='parity (default: N)')
     group.add_argument('--stopbits', type=float, choices=(1, 1.5, 2), default=None, help='stop bits (default: 1)')
-    group.add_argument('-e', '--eof', type=positive_float, default=None,
+    group.add_argument('-e', '--eof', type=eof_delay, default=None,
                        help='end of frame delay in s (default: 3.5 chars of the baud rate, '
                             f'at least {MIN_EOF_DELAY:.3f} s)')
     group.add_argument('--echo', action='store_true',

@@ -2483,14 +2483,24 @@ def test_argparse_types() -> None:
 
     from pyModbusTCP.tools import _common
     assert _common.positive_float('0.5') == 0.5
-    assert _common.positive_float('86400') == 86400.0
-    for bad in ('0', '-1', 'nan', 'inf', '-inf', '1e300', '86401', 'abc'):
+    assert _common.positive_float('3599.5') == 3599.5
+    for bad in ('0', '-1', 'nan', 'inf', '-inf', '1e300', '3600', '86400', 'abc'):
         with pytest.raises(argparse.ArgumentTypeError):
             _common.positive_float(bad)
     assert _common.client_timeout('3599.5') == 3599.5
     for bad in ('0', 'nan', 'inf', '3600', 'abc'):
         with pytest.raises(argparse.ArgumentTypeError):
             _common.client_timeout(bad)
+    assert _common.idle_timeout('300') == 300.0
+    assert _common.idle_timeout('14400') == 14400.0
+    for bad in ('0', '-1', 'nan', 'inf', '14400.5', '86400', 'abc'):
+        with pytest.raises(argparse.ArgumentTypeError):
+            _common.idle_timeout(bad)
+    assert _common.eof_delay('0.02') == 0.02
+    assert _common.eof_delay('1') == 1.0
+    for bad in ('0', '-0.1', 'nan', 'inf', '1.001', '3600', 'abc'):
+        with pytest.raises(argparse.ArgumentTypeError):
+            _common.eof_delay(bad)
     assert _common.positive_int('9600') == 9600
     for bad in ('0', '-1', '1.5', 'x'):
         with pytest.raises(argparse.ArgumentTypeError):

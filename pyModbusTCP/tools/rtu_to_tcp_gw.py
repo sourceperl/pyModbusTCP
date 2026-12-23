@@ -152,8 +152,8 @@ from ._common import (
     check_ip_version_args,
     check_rs485_args,
     client_timeout,
+    eof_delay,
     function_filter,
-    positive_float,
     positive_int,
     setup_logging,
     setup_rs485,
@@ -544,7 +544,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument('--bytesize', type=int, choices=(7, 8), default=8, help='data bits (default: 8)')
     parser.add_argument('--parity', choices=('N', 'E', 'O'), default='N', help='parity (default: N)')
     parser.add_argument('--stopbits', type=float, choices=(1, 1.5, 2), default=1, help='stop bits (default: 1)')
-    parser.add_argument('-e', '--eof', type=positive_float, default=None,
+    parser.add_argument('-e', '--eof', type=eof_delay, default=None,
                         help='serial end of frame delay in s (default: computed from baudrate, '
                              f'min {MIN_EOF_DELAY:.3f} s)')
     parser.add_argument('-H', '--host', type=str, default='localhost', help='server host (default: localhost)')

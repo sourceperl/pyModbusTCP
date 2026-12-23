@@ -67,6 +67,7 @@ from ._common import (
     add_rs485_args,
     add_version_arg,
     check_rs485_args,
+    eof_delay,
     positive_float,
     positive_int,
     setup_logging,
@@ -391,7 +392,7 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
                         help=f'read function of the requests: {functions} (default: {DEFAULT_FUNCTION})')
     parser.add_argument('-t', '--timeout', type=positive_float, default=DEFAULT_TIMEOUT,
                         help=f'response time of a slave in s (default: {DEFAULT_TIMEOUT})')
-    parser.add_argument('-e', '--eof', type=positive_float, default=None,
+    parser.add_argument('-e', '--eof', type=eof_delay, default=None,
                         help='serial end of frame delay in s (default: computed from baudrate, '
                              f'min {MIN_EOF_DELAY:.3f} s)')
     parser.add_argument('--all', action='store_true',

@@ -224,7 +224,9 @@ from ._common import (
     add_version_arg,
     check_listen_args,
     check_rs485_args,
+    eof_delay,
     function_filter,
+    idle_timeout,
     ip_or_network,
     is_permission_error,
     positive_float,
@@ -1007,8 +1009,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument('--max-connections-per-host', type=positive_int, default=16,
                         help='max number of simultaneous connections of a client host (default: 16)')
     add_ipv6_host_prefix_arg(parser)
-    parser.add_argument('--idle-timeout', type=positive_float, default=300.0,
-                        help='close a client session without request after this delay in s (default: 300)')
+    parser.add_argument('--idle-timeout', type=idle_timeout, default=300.0,
+                        help='close a client session without request after this delay in s, at most 14400 (4 h) '
+                             '(default: 300)')
     parser.add_argument('--allow-broadcast', action='store_true',
                         help='relay broadcast requests (unit id 0, write functions only) to every slave, answered '
                              'at once')
@@ -1026,7 +1029,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument('--parity', choices=('N', 'E', 'O'), default='N', help='parity (default: N)')
     parser.add_argument('--stopbits', type=float, choices=(1, 1.5, 2), default=1, help='stop bits (default: 1)')
     parser.add_argument('-t', '--timeout', type=positive_float, default=1.0, help='serial timeout in s (default: 1.0)')
-    parser.add_argument('-e', '--eof', type=positive_float, default=None,
+    parser.add_argument('-e', '--eof', type=eof_delay, default=None,
                         help='serial end of frame delay in s (default: computed from baudrate, '
                              f'min {MIN_EOF_DELAY:.3f} s)')
     parser.add_argument('-d', '--debug', action='store_true', help='debug mode')
