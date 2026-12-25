@@ -69,7 +69,12 @@ to some strange behavior of your application if you are not aware of the change.
 
 ## Usage example
 
-See [examples/](https://github.com/sourceperl/pyModbusTCP/tree/master/examples) for full scripts.
+The server examples below use the new data store and access-control API of 0.4.0. To run them now, install
+`pip install pyModbusTCP==0.4.0a4` (or `pip install --pre pyModbusTCP`). If you installed stable 0.3.1,
+use its [examples](https://github.com/sourceperl/pyModbusTCP/tree/v0.3.1/examples) instead:
+for example, it uses `server.data_bank.set_holding_registers(0, [1, 2, 3])` rather than `server.store`.
+
+See [examples/](https://github.com/sourceperl/pyModbusTCP/tree/master/examples) for full scripts for the development version.
 
 ### Client
 
