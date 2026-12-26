@@ -511,9 +511,27 @@ class TestMappedRanges(unittest.TestCase):
         store.map(H, 10, 1, read=lambda address, count, ctx: [0x10000])
         store.map(C, 0, 1, read=lambda address, count, ctx: ['on'])
         for space, address, count in ((H, 0, 2), (H, 10, 1), (C, 0, 1)):
+            # logged once per 10 s at most: a new interval for each one
+            store._mapped_log._next_time = 0.0
             with (self.subTest(address=address), self.assertLogs('pyModbusTCP.server', level='ERROR'),
                   self.assertRaises(SlaveDeviceFailure)):
                 store.app.read(space, address, count)
+
+    def test_bad_values_from_a_mapping_log(self) -> None:
+        # a client that reads an invalid range in a loop can't fill the disk: the first error, then their count
+        store = MemoryStore(0)
+        store.map(H, 0, 2, read=lambda address, count, ctx: [1])
+        store.map(H, 10, 1, read=lambda address, count, ctx: [0x10000])
+        for address, count in ((0, 2), (10, 1)):
+            store._mapped_log._next_time = 0.0  # the interval is over (no clock arithmetic: see TestLogThrottle)
+            with self.subTest(address=address), self.assertLogs('pyModbusTCP.server', level='ERROR') as logs:
+                for _ in range(50):
+                    with self.assertRaises(SlaveDeviceFailure):
+                        store.app.read(H, address, count)
+                store._mapped_log.flush()
+                self.assertEqual(len(logs.output), 2)
+                self.assertIn('1 error(s)', logs.output[0])
+                self.assertIn('49 error(s)', logs.output[1])
 
 
 class TestTypedAccess(unittest.TestCase):

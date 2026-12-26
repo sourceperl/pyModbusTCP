@@ -178,6 +178,7 @@ from ..constants import (
     EXP_GATEWAY_TARGET_DEVICE_FAILED_TO_RESPOND,
     EXP_ILLEGAL_FUNCTION,
     MB_EXCEPT_ERR,
+    MB_TIMEOUT_ERR,
     MODBUS_PORT,
 )
 from ..server._common import LogThrottle, flush_log_throttles
@@ -350,6 +351,8 @@ class RtuToTcpWorker(SlaveSerialWorkerModel):
         self._bcast_dropped_log = LogThrottle(logger)
         # responses of the server refused by response_matches(): one message per 10 s at most
         self._invalid_resp_log = LogThrottle(logger)
+        # the server can't be reached (or its connection is lost): one message per 10 s at most
+        self._server_error_log = LogThrottle(logger)
         # frames not relayed, the relay thread can't be started (no thread left): one message per 10 s at most
         self._no_relay_log = LogThrottle(logger, level=logging.ERROR)
 
@@ -470,11 +473,18 @@ class RtuToTcpWorker(SlaveSerialWorkerModel):
                                              '0x%(func_code)02X, %(size)d bytes)', func_code=pdu[0], size=len(resp_pdu))
                 return None, EXP_GATEWAY_TARGET_DEVICE_FAILED_TO_RESPOND
             return resp_pdu, 0
-        logger.warning('Modbus/TCP request failed: %s', cli.last_error_as_txt)
-        # the server answered with a modbus exception: pass it as is to the master
+        # the server answered with a modbus exception (like 0x0B, a slave behind it doesn't answer): pass it as is to
+        # the master. Not an error of the gateway but the usual life of a network, like no answer in time: debug only
         if cli.last_error == MB_EXCEPT_ERR and cli.last_except:
+            logger.debug('Modbus/TCP exception 0x%02X (%s) for function 0x%02X', cli.last_except,
+                         cli.last_except_as_txt, pdu[0])
             return None, cli.last_except
-        # network error, timeout, ...
+        if cli.last_error == MB_TIMEOUT_ERR:
+            logger.debug('No answer of the Modbus/TCP server in time for function 0x%02X', pdu[0])
+        else:
+            # connection refused or lost, name not resolved...: the gateway can't do its work
+            self._server_error_log.event('Modbus/TCP server not reachable: %(count)d request(s) failed (last: '
+                                         '%(error)s)', error=cli.last_error_as_txt)
         return None, EXP_GATEWAY_TARGET_DEVICE_FAILED_TO_RESPOND
 
     def _refused(self, reason: str) -> None:

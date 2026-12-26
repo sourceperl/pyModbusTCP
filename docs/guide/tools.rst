@@ -61,7 +61,8 @@ Examples
 
 .. code-block:: bash
 
-    # server on localhost:5020, log the writes of the clients (the default port 502 needs a privilege on Linux)
+    # server on localhost:5020, log every change of the clients, without limit of size: rotate this log if it's kept
+    # (the default port 502 needs a privilege on Linux)
     mbtcp-server -p 5020 --log-changes
     # or on a free port chosen by the system, given by the log: "Listening on 127.0.0.1:PORT"
     mbtcp-server -p 0

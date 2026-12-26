@@ -296,11 +296,13 @@ class _MemoryTransaction(Transaction):
         try:
             values = space.check_values(mapping.read(address, count, self.ctx))
         except (TypeError, ValueError) as e:
-            logger.error('Mapped read of %s @%d returned an invalid value: %s', space.value, address, e)
+            self._store._mapped_log.event('Mapped read returned an invalid value: %(count)d error(s) (last: %(space)s '
+                                          '@%(address)d: %(error)s)', space=space.value, address=address, error=e)
             raise SlaveDeviceFailure() from e
         if len(values) != count:
-            logger.error('Mapped read of %s @%d returned %d value(s), %d expected', space.value, address,
-                         len(values), count)
+            self._store._mapped_log.event('Mapped read returned a wrong number of values: %(count)d error(s) (last: '
+                                          '%(space)s @%(address)d: %(returned)d value(s), %(expected)d expected)',
+                                          space=space.value, address=address, returned=len(values), expected=count)
             raise SlaveDeviceFailure()
         return values
 
@@ -519,6 +521,8 @@ class MemoryStore(DataStore):
         self._dropped_log = LogThrottle(logger)
         # errors of the listeners (called on each write of a client): one message per 10 s at most
         self._listener_error_log = LogThrottle(logger, level=logging.ERROR)
+        # invalid results of the mapped functions (called on each request of a client): one message per 10 s at most
+        self._mapped_log = LogThrottle(logger, level=logging.ERROR)
         # the time the lock was taken (time.monotonic()), by whom (see _lock_holder()), and the logs of the slow
         # transactions and of the requests refused by lock_timeout
         self._locked_at = 0.0

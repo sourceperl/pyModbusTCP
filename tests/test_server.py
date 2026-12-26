@@ -1233,6 +1233,8 @@ class TestModbusServerSpecFrames(unittest.TestCase):
         """A mapped range that returns a wrong number of values is a SLAVE DEVICE FAILURE (04), never a bad frame."""
         self.store.map(Space.HOLDING_REGISTERS, 1000, 2, read=lambda address, count, ctx: [1])
         for pdu in ('03 03e8 0002', '17 03e8 0002 0005 0001 02 1234'):
+            # logged once per 10 s at most: a new interval for each one
+            self.store._mapped_log._next_time = 0.0
             with self.subTest(pdu), self.assertLogs('pyModbusTCP.server', level='ERROR'):
                 self.assertEqual(self.exchange(pdu), f'{bytes.fromhex(pdu)[0] | 0x80:02x}04')
         # the write of function 0x17 is cancelled: the read failed in the same transaction
@@ -1245,6 +1247,8 @@ class TestModbusServerSpecFrames(unittest.TestCase):
         self.store.map(Space.INPUT_REGISTERS, 1000, 1, read=lambda address, count, ctx: [-1])
         self.store.map(Space.COILS, 1000, 1, read=lambda address, count, ctx: ['on'])
         for pdu, expected in (('03 03e8 0001', '8304'), ('04 03e8 0001', '8404'), ('01 03e8 0001', '8104')):
+            # logged once per 10 s at most: a new interval for each one
+            self.store._mapped_log._next_time = 0.0
             with self.subTest(pdu), self.assertLogs('pyModbusTCP.server', level='ERROR'):
                 self.assertEqual(self.exchange(pdu), expected)
         # same connection: still in sync

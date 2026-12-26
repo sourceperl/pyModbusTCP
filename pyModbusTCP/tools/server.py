@@ -34,9 +34,11 @@ $ mbtcp-server -H 192.168.1.10 -A 192.168.1.0/24 --read-only --log-changes
 import argparse
 import logging
 import sys
+import threading
+from typing import Any
 
 from ..constants import MODBUS_PORT
-from ..server import ChangeEvent, MemoryStore, ModbusServer, Space
+from ..server import ChangeEvent, MemoryStore, ModbusServer, Space, WrittenRange
 from ._common import (
     DUAL_STACK_HELP,
     PORT_502_HELP,
@@ -58,18 +60,31 @@ logger = logging.getLogger('mbtcp-server')
 DEFAULT_PORT = MODBUS_PORT
 
 
-# --log-changes: a range of more values than this is logged as one line (a write of 1968 coils would be 1968 lines:
-# a client could keep the log busy, and the server with it, with a few requests)
+# --log-changes: the changes of a range of more values than this are logged on one line (a write of 1968 coils would be
+# 1968 lines), all of them
 LOG_CHANGES_DETAIL_MAX = 8
 _LOGGED_SPACES = {Space.COILS: 'Coil', Space.HOLDING_REGISTERS: 'Holding register'}
 
 
-def log_changes(event: ChangeEvent) -> None:
-    """Change listener: log the coils and holding registers changed by a client request.
+def _changes_text(written: WrittenRange) -> str:
+    """Every change of a range, the neighbours with the same values together: '@0..9: False -> True, @12: ...'."""
+    # [first address, last address, old value, new value]
+    groups: list[list[Any]] = []
+    for address, (old, new) in enumerate(zip(written.old, written.new, strict=True), written.address):
+        if old == new:
+            continue
+        if groups and groups[-1][1:] == [address - 1, old, new]:
+            groups[-1][1] = address
+        else:
+            groups.append([address, address, old, new])
+    return ', '.join(f'@{first}: {old} -> {new}' if first == last else f'@{first}..{last}: {old} -> {new}'
+                     for first, last, old, new in groups)
 
-    One line per changed value of a small range, one line per range of more than LOG_CHANGES_DETAIL_MAX values (its
-    addresses and the number of values changed): the log never grows faster than the requests, and a large write is
-    never compared value by value in Python.
+
+def log_changes(event: ChangeEvent) -> None:
+    """Change listener: log the coils and holding registers changed by a client request, all of them.
+
+    One line per changed value of a small range, one line for a range of more than LOG_CHANGES_DETAIL_MAX values.
     """
     assert event.ctx is not None
     client = event.ctx.client.address
@@ -78,12 +93,45 @@ def log_changes(event: ChangeEvent) -> None:
         if kind is None:
             continue
         if len(written.new) > LOG_CHANGES_DETAIL_MAX:
-            logger.info('%ss @%d..%d: %d written, %d changed (from %s)', kind, written.address,
-                        written.address + len(written.new) - 1, len(written.new), written.count_changed(), client)
+            logger.info('%ss @%d..%d: %d written, %d changed (from %s) %s', kind, written.address,
+                        written.address + len(written.new) - 1, len(written.new), written.count_changed(), client,
+                        _changes_text(written))
             continue
         for offset, (old, new) in enumerate(zip(written.old, written.new, strict=True)):
             if old != new:
                 logger.info('%s @%d: %s -> %s (from %s)', kind, written.address + offset, old, new, client)
+
+
+class ChangeLogger:
+    """--log-changes: log every change of the clients, in the order of the writes, without losing any.
+
+    Two listeners on each event. A threaded one logs it: the store gives it the events in the order of the writes. A
+    synchronous one, in the thread of the client, waits for an event to be logged before the response is sent. So a
+    client can't write faster than the log: the queue of the store holds one event per client session at most, its
+    limits (over them, the events are dropped) are useless and removed.
+    """
+
+    def __init__(self, store: MemoryStore) -> None:
+        self._store = store
+        # one release per event logged, one acquire per event committed: whatever the event that a client waits for,
+        # the events not logged are never more than the clients that wait
+        self._logged = threading.Semaphore(0)
+        store.notify_queue_size = store.notify_queue_values = sys.maxsize
+        store.subscribe(self._log, threaded=True)
+        store.subscribe(self._wait_logged)
+
+    def _log(self, event: ChangeEvent) -> None:
+        try:
+            log_changes(event)
+        finally:
+            self._logged.release()
+
+    def _wait_logged(self, _event: ChangeEvent) -> None:
+        self._logged.acquire()
+
+    def join(self) -> None:
+        """Wait for the last events (when the server stops, the requests in progress may have written)."""
+        self._store.join_notifications()
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -113,8 +161,9 @@ def build_parser() -> argparse.ArgumentParser:
                         help='close a client session without request after this delay in s, at most 14400 (4 h) '
                              '(default: 300)')
     parser.add_argument('--log-changes', action='store_true',
-                        help='log the changes of the coils and holding registers done by the clients (a write of more '
-                             f'than {LOG_CHANGES_DETAIL_MAX} values: one line with their number)')
+                        help='log every change of the coils and holding registers done by the clients (a write of more '
+                             f'than {LOG_CHANGES_DETAIL_MAX} values: one line for all its changes). A write is '
+                             'answered once logged, and the size of the log has no limit: rotate it')
     parser.add_argument('-d', '--debug', action='store_true', help='debug mode (log every session event)')
     add_version_arg(parser)
     return parser
@@ -148,9 +197,7 @@ def main(argv: list[str] | None = None) -> int:
     check_listen_args(parser, args)
     setup_logging(args.debug, logger)
     store = MemoryStore()
-    if args.log_changes:
-        # threaded: the log never delays the response of a client
-        store.subscribe(log_changes, threaded=True)
+    change_logger = ChangeLogger(store) if args.log_changes else None
     try:
         server = ModbusServer(host=args.host, port=args.port, ipv6=args.ipv6, dual_stack=args.dual_stack, store=store,
                               allowed_hosts=args.allow, read_only=args.read_only,
@@ -166,7 +213,11 @@ def main(argv: list[str] | None = None) -> int:
         logger.info('Allowed clients: %s', ', '.join(server.allowed_hosts or []))
     if args.read_only:
         logger.info('Read-only mode: write requests are refused')
-    return serve(server, args)
+    try:
+        return serve(server, args)
+    finally:
+        if change_logger:
+            change_logger.join()
 
 
 if __name__ == '__main__':

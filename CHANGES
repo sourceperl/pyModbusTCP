@@ -100,8 +100,8 @@ Revision history for pyModbusTCP
       connecting let it in); the wildcard address is refused the same way on every Python release.
     - no port hijacking on Windows; the errors of user code, and of a connection (like no thread left for its
       session: socketserver printed a traceback on stderr for each one), are logged with a rate limit; the queue of
-      the change events is bounded (MemoryStore.notify_queue_size and notify_queue_values); mbtcp-server
-      --log-changes can't flood the log; no formula injection in the csv of mbtcp-client device-id.
+      the change events is bounded (MemoryStore.notify_queue_size and notify_queue_values); no formula
+      injection in the csv of mbtcp-client device-id.
     - server: with no file descriptor left (too many connections for the limit of the process), accept() no
       longer loops at 100% of a core without a log: it waits 0.1 s between two tries and the error is logged
       with a rate limit.
@@ -134,6 +134,13 @@ Revision history for pyModbusTCP
 
     Since 0.4.0a4 (for the testers of the pre-releases, details above):
 
+    - server: the invalid results of a mapped range (MemoryStore.map()) are logged with a rate limit, like the other
+      errors of user code: a client that reads this range in a loop could fill the disk (security).
+    - mbtcp-rtu2tcp: the exceptions of the Modbus/TCP server and its answers not received in time are logged in debug
+      mode only (-d), a server not reachable with a rate limit: each failed request was a warning (security).
+    - mbtcp-server --log-changes never loses a change: a write is answered once logged (the changes could be dropped if
+      the clients wrote faster than the log), the last ones are logged when the server stops, and a write of more than 8
+      values gives all its changes, not only their number. The size of this log has no limit: rotate it.
     - server: a request of a standard function with bytes after its fields gets the exception 0x03 (breaking).
     - server: ClientInfo.address (ctx.client.address) of an IPv4 client of a dual-stack IPv6 server is its IPv4 form
       ('192.168.1.10', it was '::ffff:192.168.1.10'), like in active_sessions, as documented and as allowed_hosts

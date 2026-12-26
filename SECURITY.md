@@ -264,8 +264,14 @@ the connections of the previous one are fully closed by the system.
   request is restored (the request runs in a transaction of the data store). An exception raised by a change
   listener is logged only: the request is already committed. These errors are logged once, then once per 10 s at
   most (with the number of errors and the traceback of the last one), so a client that triggers the same bug in a
-  loop can't fill the disk. The safety nets of the gateways (an unexpected error of the serial worker or of the
-  Modbus/TCP client) are limited the same way.
+  loop can't fill the disk. So are the invalid results of a mapped range (a wrong value or number of values), the
+  safety nets of the gateways (an unexpected error of the serial worker or of the Modbus/TCP client) and the server
+  not reachable of `mbtcp-rtu2tcp`. The exceptions of this server and its answers not received in time are the usual
+  life of a network: logged in debug mode only (`-d`), without limit.
+- `mbtcp-server --log-changes` logs every change of the clients and never drops one, so its log has no rate limit: a
+  client that writes in a loop can fill the disk. Rotate this log with a limit of size (journald, logrotate...), and
+  only let the clients that need it write (`--allow`, firewall). A write is answered once its changes are logged: a slow
+  log slows down the clients that write, it doesn't lose their changes.
 
 ## Client protections
 

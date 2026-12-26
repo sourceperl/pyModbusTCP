@@ -372,20 +372,70 @@ def test_server_command() -> None:
 
 
 def test_server_log_changes(caplog: pytest.LogCaptureFixture) -> None:
-    """--log-changes: one line per changed value of a small write, one line for a write of many values (1968 coils
-    is one line, never 1968: the log never grows faster than the requests)."""
+    """--log-changes: one line per changed value of a small write, one line with every change for a write of many
+    values (1968 coils is one line, never 1968)."""
     from pyModbusTCP.server import ChangeEvent, RequestContext, WrittenRange
     from pyModbusTCP.server.session import ClientInfo
     from pyModbusTCP.tools import server as server_tool
     ctx = RequestContext(client=ClientInfo('10.0.0.5', 50000), unit_id=1, function_code=0x0F)
-    many = WrittenRange(Space.COILS, 100, (False,) * 1968, (True,) * 1000 + (False,) * 968)
+    many = WrittenRange(Space.COILS, 100, (False,) * 1967 + (True,), (True,) * 1000 + (False,) * 968)
+    regs = WrittenRange(Space.HOLDING_REGISTERS, 0, (0,) * 9, (5, 5, 0, 5, 6, 0, 0, 0, 7))
     few = WrittenRange(Space.HOLDING_REGISTERS, 3, (0, 0, 7), (1, 1, 7))
     inputs = WrittenRange(Space.INPUT_REGISTERS, 0, (0,), (1,))
     with caplog.at_level(logging.INFO, logger='mbtcp-server'):
-        server_tool.log_changes(ChangeEvent(ctx, writes=(many, few, inputs)))
+        server_tool.log_changes(ChangeEvent(ctx, writes=(many, few, inputs, regs)))
     lines = [r.getMessage() for r in caplog.records if r.name == 'mbtcp-server']
-    assert lines == ['Coils @100..2067: 1968 written, 1000 changed (from 10.0.0.5)',
-                     'Holding register @3: 0 -> 1 (from 10.0.0.5)', 'Holding register @4: 0 -> 1 (from 10.0.0.5)']
+    assert lines == [
+        ('Coils @100..2067: 1968 written, 1001 changed (from 10.0.0.5) @100..1099: False -> True, '
+         '@2067: True -> False'),
+        'Holding register @3: 0 -> 1 (from 10.0.0.5)',
+        'Holding register @4: 0 -> 1 (from 10.0.0.5)',
+        ('Holding registers @0..8: 9 written, 5 changed (from 10.0.0.5) @0..1: 0 -> 5, @3: 0 -> 5, '
+         '@4: 0 -> 6, @8: 0 -> 7'),
+    ]
+
+
+def test_server_log_changes_loses_nothing(caplog: pytest.LogCaptureFixture) -> None:
+    """--log-changes with a log slower than the clients: every change is logged before its response, in the order of
+    the writes (each old value is the new value of the line before), and the queue never holds more than the clients."""
+    from pyModbusTCP.tools import server as server_tool
+    store = MemoryStore()
+    change_logger = server_tool.ChangeLogger(store)
+    assert store._notify_queue is not None
+    waiting: list[int] = []
+
+    class SlowHandler(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            waiting.append(store._notify_queue.unfinished_tasks)  # type: ignore[union-attr]
+            time.sleep(0.002)
+
+    slow = SlowHandler()
+    server_tool.logger.addHandler(slow)
+    srv = ModbusServer('127.0.0.1', 0, no_block=True, store=store)
+    _, port = srv.start()
+
+    def write(first: int) -> None:
+        with ModbusClient('127.0.0.1', port) as cli:
+            for value in range(first, first + 50):
+                assert cli.write_single_register(0, value)
+
+    try:
+        with caplog.at_level(logging.INFO, logger='mbtcp-server'):
+            threads = [threading.Thread(target=write, args=(1000 * i,)) for i in range(1, 5)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(30.0)
+            # all the clients have their last response: nothing left to log
+            changes = [r.args for r in caplog.records if r.name == 'mbtcp-server']
+            change_logger.join()
+    finally:
+        srv.stop()
+        server_tool.logger.removeHandler(slow)
+    assert len(changes) == 200
+    values = [(args[2], args[3]) for args in changes if isinstance(args, tuple)]
+    assert [old for old, _new in values] == [0] + [new for _old, new in values[:-1]]
+    assert max(waiting) <= 4
 
 
 @pytest.mark.parametrize('module', ['server', 'tcp_to_rtu_gw', 'rtu_to_tcp_gw', 'rtu_scan', 'client'])
@@ -1913,6 +1963,36 @@ def test_rtu2tcp_client_never_closed_while_the_relay_uses_it() -> None:
     worker._relay_thread.join(5.0)
     assert not worker.relay_running
     assert worker.close_client() is True and client.closed == 1
+
+
+def test_rtu2tcp_failed_requests_log(server: tuple[ModbusServer, int], caplog: pytest.LogCaptureFixture) -> None:
+    """An exception of the server or no answer in time is not an error of the gateway: debug mode only. A server not
+    reachable is a warning, with a rate limit (a master that polls it can't fill the disk)."""
+    pytest.importorskip('serial')
+    from pyModbusTCP.tools import rtu_to_tcp_gw
+    srv, tcp_port = server
+    slow_function(srv, 0x04, 0.5)
+
+    def relay(pdu: str, times: int, status: int, timeout: float = 5.0) -> list[logging.LogRecord]:
+        caplog.clear()
+        with ModbusClient('127.0.0.1', tcp_port, timeout=timeout) as cli:
+            worker = rtu_to_tcp_gw.RtuToTcpWorker(SilentSerial(), cli)  # type: ignore[arg-type]
+            for _ in range(times):
+                assert worker._relay_to_server(bytes.fromhex(pdu)) == (None, status)
+            worker._server_error_log.flush()
+        return [r for r in caplog.records if r.name == 'mbtcp-rtu2tcp']
+
+    with caplog.at_level(logging.DEBUG, logger='mbtcp-rtu2tcp'):
+        records = relay('0300000000', 3, 0x03)  # a quantity of 0: exception 0x03
+        assert [r.levelno for r in records] == [logging.DEBUG] * 3
+        assert records[0].getMessage() == 'Modbus/TCP exception 0x03 (illegal data value) for function 0x03'
+        records = relay('0400000001', 1, 0x0B, timeout=0.1)
+        assert [r.levelno for r in records] == [logging.DEBUG]
+        assert 'No answer of the Modbus/TCP server in time' in records[0].getMessage()
+        srv.stop()
+        records = relay('0300000001', 50, 0x0B)
+        assert [r.levelno for r in records] == [logging.WARNING] * 2
+        assert [r.args['count'] for r in records if isinstance(r.args, dict)] == [1, 49]
 
 
 @pytest.mark.skipif(os.name == 'nt', reason='needs a pseudo-terminal (POSIX only)')

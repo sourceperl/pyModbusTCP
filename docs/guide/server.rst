@@ -185,8 +185,7 @@ reads them.
   same register several times: for 5, then 7, then 9, the event has one change from 5 to 9. If the register ends with
   its value from before the request (5, then 7, then 5 again), there is no change.
 - For a large write (up to 1968 coils), the ranges are cheaper than the changes: ``written.count_changed()`` counts the
-  values changed in a range at C speed, without a ``Change`` per value (``mbtcp-server --log-changes`` logs a range of
-  more than 8 values as one line this way).
+  values changed in a range at C speed, without a ``Change`` per value.
 - ``subscribe(..., app_writes=True)`` also notifies the writes of the application (``event.ctx`` is then ``None``).
 - By default, the listener runs in the thread of the client session: the response waits for it, keep it short. The
   sessions of several clients run at once: so can the listener, and two events can come in another order than their
