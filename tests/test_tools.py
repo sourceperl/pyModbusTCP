@@ -1916,6 +1916,8 @@ def test_rtu2tcp_broadcast_backlog(caplog: pytest.LogCaptureFixture) -> None:
         assert worker._jobs.qsize() == backlog
         assert any('Broadcast dropped' in r.getMessage() for r in caplog.records)
     finally:
+        # the count not logged yet: else its timer logs it 10 s later, during another test
+        worker._bcast_dropped_log.flush()
         release.set()
         worker.stop()
         assert worker._relay_thread is not None
@@ -2034,8 +2036,9 @@ def test_rtu2tcp_failed_requests_log(server: tuple[ModbusServer, int], caplog: p
         records = relay('0400000001', 1, 0x0B, timeout=0.1)
         assert [r.levelno for r in records] == [logging.DEBUG]
         assert 'No answer of the Modbus/TCP server in time' in records[0].getMessage()
-        srv.stop()
-        records = relay('0300000001', 50, 0x0B)
+        # refused at once: a real refused connection takes 2 s on Windows, 50 of them more than the rate limit (10 s)
+        with mock.patch.object(socket.socket, 'connect', side_effect=ConnectionRefusedError):
+            records = relay('0300000001', 50, 0x0B)
         assert [r.levelno for r in records] == [logging.WARNING] * 2
         assert [r.args['count'] for r in records if isinstance(r.args, dict)] == [1, 49]
 
