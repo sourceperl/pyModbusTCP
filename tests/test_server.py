@@ -1490,9 +1490,8 @@ class TestHostIpVersion(unittest.TestCase):
         """host and ipv6 changed one by one after the constructor: checked by start(), before any socket."""
         server = ModbusServer(host='127.0.0.1', port=0, no_block=True)
         server.ipv6 = True
-        factory = mock.Mock()
-        server.CustomThreadingTCPServer = factory
-        with self.assertRaisesRegex(ModbusServer.NetworkError, 'is an IPv4 address'):
+        with (mock.patch.object(server, 'CustomThreadingTCPServer') as factory,
+              self.assertRaisesRegex(ModbusServer.NetworkError, 'is an IPv4 address')):
             server.start()
         factory.assert_not_called()
         self.assertFalse(server.is_running)
@@ -1521,16 +1520,15 @@ class TestDualStackOption(unittest.TestCase):
                 self.assertTrue(ModbusServer(host=host, ipv6=True, dual_stack=True).dual_stack)
         # host, ipv6 and dual_stack changed one by one: checked by start(), before any socket
         server = ModbusServer(host='::', port=0, no_block=True, ipv6=True, dual_stack=True)
-        factory = mock.Mock()
-        server.CustomThreadingTCPServer = factory
         for name, value, message in (('host', '::1', "needs host '::'"), ('ipv6', False, 'needs ipv6=True')):
-            with self.subTest(name=name), self.assertRaisesRegex(ModbusServer.NetworkError, message):
+            with self.subTest(name=name), mock.patch.object(server, 'CustomThreadingTCPServer') as factory:
                 setattr(server, name, value)
                 try:
-                    server.start()
+                    with self.assertRaisesRegex(ModbusServer.NetworkError, message):
+                        server.start()
                 finally:
                     server.host, server.ipv6 = '::', True
-        factory.assert_not_called()
+                factory.assert_not_called()
 
     def test_dual_stack_is_a_bool(self) -> None:
         for value in (1, 0, None, 'yes'):
@@ -1542,9 +1540,9 @@ class TestDualStackOption(unittest.TestCase):
             with self.subTest(ipv6=ipv6, dual_stack=dual_stack):
                 server = ModbusServer(host='::' if ipv6 else '0.0.0.0', port=0, no_block=True, ipv6=ipv6,
                                       dual_stack=dual_stack)
-                factory = mock.Mock(side_effect=OSError('not created (test)'))
-                server.CustomThreadingTCPServer = factory
-                with self.assertRaises(ModbusServer.NetworkError):
+                error = OSError('not created (test)')
+                with (mock.patch.object(server, 'CustomThreadingTCPServer', side_effect=error) as factory,
+                      self.assertRaises(ModbusServer.NetworkError)):
                     server.start()
                 self.assertIs(factory.call_args.kwargs['dual_stack'], expected)
 
