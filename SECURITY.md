@@ -27,8 +27,10 @@ supported.
 
 - **Never expose a Modbus/TCP port on the Internet.** Keep it on an isolated network (dedicated VLAN, firewall
   between the IT and OT networks), and reach it from outside only through a VPN.
-- **Filter at the network level** (firewall rules on port 502): it's the only filter that can't be bypassed by
-  an attacker on the same network segment.
+- **Filter at the network level** (firewall rules on port 502), but don't count on a source address inside a network
+  segment: a host there can take the address of an allowed client (ARP spoofing), for a firewall like for
+  `allowed_hosts`. Only keep trusted hosts in the segment of the server: the others reach it through a firewall
+  between the segments, or a VPN that authenticates them.
 - **Listen on the right interface.** The server default host is `localhost`: only listen on `0.0.0.0` (or `::`)
   if every interface of the host is trusted, prefer the address of the interface that needs it.
 - **Don't run the server as root** to listen on port 502 (a privileged port on Unix systems). Use a port above
@@ -56,8 +58,8 @@ applies at once to a running server. A new `allowed_hosts` filters the next conn
 sessions of the clients it no longer allows.
 
 `allowed_hosts` is a filter on the source IP address, **not an authentication**: on a shared network segment
-an attacker can spoof an allowed address (ARP spoofing for example). Use it as a second line of defense behind
-a firewall.
+an attacker can spoof an allowed address (ARP spoofing for example). Use it as a second line of defense, on an
+isolated network.
 
 ### Resource limits
 
