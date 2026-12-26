@@ -46,7 +46,7 @@ Server
    * - :doc:`server_change_log`
      - A change listener that logs every coil and holding register changed by a client.
    * - :doc:`server_custom_function`
-     - Add a function 0x41, replace the standard function 0x06, log the unsupported functions with a fallback.
+     - Add a function 0x41, log the unsupported functions with a fallback.
    * - :doc:`server_device_id`
      - Answer the read device identification (0x2B/0x0E): basic, regular, extended and private objects.
    * - :doc:`server_dynamic_port`

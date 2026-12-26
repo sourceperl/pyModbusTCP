@@ -388,7 +388,9 @@ exception:
   ``req.unpack()`` decodes a part of it and ignores the bytes after this part, so a handler checks the size itself
   (``if len(req.pdu) != 3: raise IllegalDataValue()``), above all a fallback that relays the request to a serial
   line.
-- A standard function can be replaced, and called from the new handler (``STANDARD_FUNCTIONS[0x06](req)``).
+- A standard function can be replaced, and called from the new handler (``STANDARD_FUNCTIONS[0x06](req)``). Don't
+  limit the written values there: 0x10 and 0x17 write the same registers. Do it in the store, for every function (a
+  ``write`` function of :meth:`~pyModbusTCP.server.MemoryStore.map`).
 - ``del server.functions[code]`` removes a function ("illegal function" exception).
 - ``ModbusServer(functions={})`` starts without any function, ``fallback=handler`` handles the function codes without
   handler (like a gateway that relays every request).

@@ -11,9 +11,6 @@ or raises a Modbus exception. Here:
 - a new function 0x41 (in the user defined range 0x41 to 0x48) returns the
   uptime of the server in seconds and the number of requests served, as two
   32 bits unsigned ints;
-- the standard function "write single register" (0x06) is replaced to refuse
-  a setpoint out of 0 to 100 (illegal data value) and keeps the standard
-  behavior otherwise;
 - a fallback handler logs the requests of unsupported functions.
 
 Test it with a client:
@@ -35,13 +32,7 @@ import argparse
 import logging
 import time
 
-from pyModbusTCP.server import (
-    STANDARD_FUNCTIONS,
-    IllegalDataValue,
-    IllegalFunction,
-    ModbusServer,
-    Request,
-)
+from pyModbusTCP.server import IllegalFunction, ModbusServer, Request
 
 START = time.monotonic()
 served = 0
@@ -54,14 +45,6 @@ def server_status(req: Request) -> bytes:
     global served
     served += 1
     return req.reply('>II', int(time.monotonic() - START), served)
-
-
-def write_setpoint(req: Request) -> bytes:
-    """Function 0x06 with a limit: the registers are setpoints from 0 to 100."""
-    (_address, value) = req.unpack('>HH', 1, 5)
-    if value > 100:
-        raise IllegalDataValue(f'setpoint {value} out of 0 to 100')
-    return STANDARD_FUNCTIONS[0x06](req)
 
 
 def unsupported(req: Request) -> bytes:
@@ -93,9 +76,8 @@ if __name__ == '__main__':
     except ValueError as e:
         # the other mistakes of the options, like -6 with an IPv4 --host
         parser.error(str(e))
-    # register a new function, replace a standard one (server.function() can also be used as a decorator)
+    # register a new function (server.function() can also be used as a decorator)
     server.function(0x41)(server_status)
-    server.function(0x06)(write_setpoint)
     try:
         server.start()
     except ModbusServer.NetworkError as e:

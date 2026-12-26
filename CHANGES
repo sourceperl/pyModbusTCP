@@ -134,6 +134,8 @@ Revision history for pyModbusTCP
 
     Since 0.4.0a4 (for the testers of the pre-releases, details above):
 
+    - examples/server_custom_function.py: the limit on the setpoints is removed. It was only in the handler of 0x06:
+      0x10 and 0x17 bypassed it (security, if this example was copied).
     - mbtcp-rtu2tcp: a request of a standard function must have exactly the size of its fields, like for mbtcp-tcp2rtu
       (exception 0x03, a broadcast is dropped). A write hidden behind a read was relayed, with --read-only too: a risk
       if the server is a gateway to another serial line, without this check (security, breaking).
