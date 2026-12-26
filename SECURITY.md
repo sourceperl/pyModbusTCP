@@ -181,6 +181,13 @@ still slow down the others. As for the server, `--allow` and the firewall are th
 
 ### RTU to TCP gateway (`mbtcp-rtu2tcp`)
 
+A request of a standard function (the same list as `mbtcp-tcp2rtu`) must have exactly the size of its fields, with
+`--functions all` too: else the master gets the exception 0x03 (illegal data value), a broadcast is dropped, and the
+server never receives it. The server can be a gateway to another serial line, without this check: a slave there that
+ends a frame by its size would take the bytes after a request for a hidden request, to any slave, for any function (a
+write behind a read with `--read-only`). The requests whose size is unknown to the gateway (diagnostics 0x08, vendor
+functions) are relayed as is when `--functions` allows them.
+
 The response of the Modbus/TCP server is written on the serial line in one RTU frame, with a CRC at its end. A slave
 that ends a frame by its size (from the function code and the byte count, not by the silence of 3.5 chars) would take
 bytes after the fields of the response for the next frame: a hidden request to any slave of the bus, sent by the

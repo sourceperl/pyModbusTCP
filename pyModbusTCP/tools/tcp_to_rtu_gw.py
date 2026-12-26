@@ -246,30 +246,17 @@ except ModuleNotFoundError as _exc:
     raise ModuleNotFoundError(SERIAL_MISSING_MSG, name='serial') from _exc
 
 from ..constants import (
-    ENCAPSULATED_INTERFACE_TRANSPORT,
     EXP_DATA_ADDRESS,
     EXP_DATA_VALUE,
     EXP_GATEWAY_PATH_UNAVAILABLE,
     EXP_ILLEGAL_FUNCTION,
-    GET_COMM_EVENT_COUNTER,
-    GET_COMM_EVENT_LOG,
     MASK_WRITE_REGISTER,
     MAX_WRITE_BITS,
     MAX_WRITE_REGS,
-    MEI_TYPE_READ_DEVICE_ID,
     MODBUS_PORT,
-    READ_COILS,
-    READ_DISCRETE_INPUTS,
-    READ_EXCEPTION_STATUS,
-    READ_FIFO_QUEUE,
-    READ_FILE_RECORD,
-    READ_HOLDING_REGISTERS,
-    READ_INPUT_REGISTERS,
-    REPORT_SERVER_ID,
     WRITE_FILE_RECORD,
     WRITE_MULTIPLE_COILS,
     WRITE_MULTIPLE_REGISTERS,
-    WRITE_READ_MULTIPLE_REGISTERS,
     WRITE_SINGLE_COIL,
     WRITE_SINGLE_REGISTER,
 )
@@ -297,6 +284,7 @@ from ._rtu import (
     MIN_EOF_DELAY,
     SERIAL_IO_ERRORS,
     hexdump,
+    request_size_ok,
     response_matches,
 )
 
@@ -321,93 +309,6 @@ MAX_BROADCAST_BUFFER = QUEUE_SIZE // 2
 # a broadcast that waited longer for the bus is dropped (s): an old write is never applied long after its send
 DEFAULT_BROADCAST_MAX_AGE = 10.0
 MAX_BROADCAST_MAX_AGE = 60.0
-
-
-def is_write_file_record(pdu: bytes) -> bool:
-    """Check the format of a Write File Record (0x15) request PDU: a byte count of 0x09 to 0xFB that matches the
-    data, then sub-requests of reference type 6, each with its record length and exactly its record data.
-
-    A broadcast of this function is answered by the gateway with its echo, before the bus: a malformed one would be
-    answered with an exception, but written on the bus anyway.
-    """
-    if len(pdu) < 2 or not 0x09 <= pdu[1] <= 0xFB or len(pdu) != 2 + pdu[1]:
-        return False
-    offset = 2
-    while offset < len(pdu):
-        # reference type (6), file number, record number, record length (in registers), then the record data
-        if len(pdu) - offset < 7 or pdu[offset] != 0x06:
-            return False
-        record_length = int.from_bytes(pdu[offset + 5:offset + 7], 'big')
-        offset += 7 + 2 * record_length
-        if record_length == 0 or offset > len(pdu):
-            return False
-    return True
-
-
-def is_read_file_record(pdu: bytes) -> bool:
-    """Check the format of a Read File Record (0x14) request PDU: a byte count of 0x07 to 0xF5 that matches the
-    data, made of sub-requests of 7 bytes, each of reference type 6."""
-    if len(pdu) < 2 or not 0x07 <= pdu[1] <= 0xF5 or len(pdu) != 2 + pdu[1] or pdu[1] % 7:
-        return False
-    return all(pdu[offset] == 0x06 for offset in range(2, len(pdu), 7))
-
-
-# the standard functions whose request PDU has a fixed size (function code included): the read and write functions,
-# and the functions of the serial line without data (read exception status, comm event counter and log, report
-# server id)
-FIXED_SIZE_REQUESTS = {
-    READ_COILS: 5, READ_DISCRETE_INPUTS: 5, READ_HOLDING_REGISTERS: 5, READ_INPUT_REGISTERS: 5,
-    WRITE_SINGLE_COIL: 5, WRITE_SINGLE_REGISTER: 5, MASK_WRITE_REGISTER: 7,
-    READ_EXCEPTION_STATUS: 1, GET_COMM_EVENT_COUNTER: 1, GET_COMM_EVENT_LOG: 1, REPORT_SERVER_ID: 1,
-    READ_FIFO_QUEUE: 3,
-}
-# the standard functions whose request PDU ends with a byte count and its data -> the index of the byte count
-BYTE_COUNT_REQUESTS = {WRITE_MULTIPLE_COILS: 5, WRITE_MULTIPLE_REGISTERS: 5, WRITE_READ_MULTIPLE_REGISTERS: 9}
-# size of a read device identification request (0x2B/0x0E): MEI type, read device id code, object id
-READ_DEVICE_ID_REQUEST_SIZE = 4
-
-
-def _byte_count_of_quantity(func_code: int, quantity: int) -> int:
-    """The byte count of the data of a write of quantity coils (0x0F) or registers (0x10, 0x17)."""
-    return (quantity + 7) // 8 if func_code == WRITE_MULTIPLE_COILS else 2 * quantity
-
-
-def request_size_ok(pdu: bytes) -> bool:
-    """Check the size of a request PDU of a standard function: exactly its fields, no byte missing, no byte after them.
-
-    The PDU is written on the serial line as is, in one RTU frame with a valid CRC at its end. A slave that finds the
-    end of a frame by its size (from the function code and the byte count), instead of the silence of 3.5 chars, would
-    take the bytes after the request for the next frame: a request to any slave, for any function, hidden behind an
-    allowed one (like a write behind a read with --read-only, a diagnostics 0x08 behind a 0x03). Such a request never
-    reaches the serial line.
-
-    For 0x0F, 0x10 and 0x17, the byte count must also match the quantity written (just before it): a slave that
-    finds the end of the frame by the quantity, instead of the byte count, would also take bytes of the data for the
-    next frame. Only the fields of the frame are checked against each other: their values (a quantity out of range...)
-    are left to the slave, which answers its own exception.
-
-    The functions whose size is unknown to the gateway (diagnostics 0x08, the other MEI types of 0x2B, the functions of
-    a vendor...) are accepted as is: they are only relayed if --functions allows them.
-
-    :param pdu: request PDU (function code first)
-    :returns: True if the request can be written on the serial line
-    """
-    func_code = pdu[0]
-    if func_code in FIXED_SIZE_REQUESTS:
-        return len(pdu) == FIXED_SIZE_REQUESTS[func_code]
-    if func_code in BYTE_COUNT_REQUESTS:
-        index = BYTE_COUNT_REQUESTS[func_code]
-        if not (len(pdu) > index and len(pdu) == index + 1 + pdu[index]):
-            return False
-        # the quantity written: the 2 bytes before the byte count
-        return pdu[index] == _byte_count_of_quantity(func_code, int.from_bytes(pdu[index - 2:index], 'big'))
-    if func_code == READ_FILE_RECORD:
-        return is_read_file_record(pdu)
-    if func_code == WRITE_FILE_RECORD:
-        return is_write_file_record(pdu)
-    if func_code == ENCAPSULATED_INTERFACE_TRANSPORT and pdu[1:2] == bytes([MEI_TYPE_READ_DEVICE_ID]):
-        return len(pdu) == READ_DEVICE_ID_REQUEST_SIZE
-    return True
 
 
 def broadcast_error(pdu: bytes) -> int:

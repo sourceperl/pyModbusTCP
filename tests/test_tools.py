@@ -1252,7 +1252,7 @@ def test_tcp2rtu_invalid_function_codes(read_only: bool) -> None:
 def test_tcp2rtu_request_size_ok() -> None:
     """A request of a standard function has exactly the size of its fields: no byte missing, no byte after them."""
     pytest.importorskip('serial')
-    from pyModbusTCP.tools.tcp_to_rtu_gw import request_size_ok
+    from pyModbusTCP.tools._rtu import request_size_ok
     cases = [
         # fixed size: the reads, the single writes, mask write register
         ('0300000001', True), ('030000000100', False), ('03000000', False), ('0100000010', True),
@@ -2169,6 +2169,15 @@ def test_rtu2tcp_filters() -> None:
     assert (sent, answers) == (['0600000001'], ['', '', ''])
     sent, _ = run([(0, '0600000001')], allow_broadcast=True, read_only=True)
     assert sent == []
+    # exactly the size of its fields: a frame hidden behind a read (its CRC, then a write to the slave 5), a byte
+    # missing or added: exception 0x03, never sent to the server, a broadcast is dropped
+    hidden = '0300000001' + (rtu_frame(30, bytes.fromhex('0300000001'))[-2:] + rtu_frame(5, b'\x06\0\x05\0\xff')).hex()
+    for kwargs in ({}, {'read_only': True}, {'functions': FunctionFilter(None)}):
+        assert run([(30, hidden), (30, '03000000'), (30, '2b0e010000')], **kwargs) == ([], ['8303', '8303', 'ab03'])
+    sent, answers = run([(30, '100000000104002a0000'), (0, '060000000100'), (0, '0600000001')], allow_broadcast=True)
+    assert (sent, answers) == (['0600000001'], ['9003', '', ''])
+    # a size unknown to the gateway: relayed as is if --functions allows it
+    assert run([(30, '410102')], functions=FunctionFilter(None))[0] == ['410102']
     with pytest.raises(ValueError):
         rtu_to_tcp_gw.RtuToTcpWorker(SilentSerial(), EchoClient(), read_only=True,  # type: ignore[arg-type]
                                      functions=DEFAULT_FUNCTIONS)

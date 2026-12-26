@@ -110,6 +110,7 @@ broadcasts: the two options are exclusive. The log shows the relayed functions a
 
 A request of a standard function (0x01 to 0x07, 0x0B, 0x0C, 0x0F to 0x11, 0x14 to 0x18, 0x2B/0x0E) is relayed only if
 it has exactly the size of its fields, with ``--functions all`` too: else it gets exception 0x03 (illegal data value).
+``mbtcp-rtu2tcp`` applies the same rule, for a server that is itself a gateway to another serial line.
 Bytes after a request would be on the bus in the same frame, and a slave that ends a frame by its size (not by the
 silence of 3.5 chars) would take them for another request, of any function (see :doc:`../security`).
 
@@ -354,7 +355,8 @@ The server and the TCP to RTU gateway are designed to be safe by default:
 - the TCP to RTU gateway never writes a request with an invalid function code (0, or 0x80 to 0xFF) on the bus, nor
   a request of a standard function with a byte missing or bytes after its fields (a hidden frame for some slaves);
 - the RTU to TCP gateway applies the same function list (``--functions``, ``--read-only``) to the frames of the serial
-  line, and never relays an invalid function code to the server;
+  line, and never relays to the server an invalid function code, nor a request of a standard function with a byte
+  missing or bytes after its fields (exception 0x03, a broadcast is dropped);
 - the delays (``-t``, ``-i``...) must be greater than 0 and less than an hour (3600 s), the rule of the
   ``ModbusClient`` timeout; ``--idle-timeout``, at most 4 h (14400 s); the end of frame delay ``-e``, at most 1 s; the
   serial rate greater than 0.

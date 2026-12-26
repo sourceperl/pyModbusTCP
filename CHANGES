@@ -134,6 +134,9 @@ Revision history for pyModbusTCP
 
     Since 0.4.0a4 (for the testers of the pre-releases, details above):
 
+    - mbtcp-rtu2tcp: a request of a standard function must have exactly the size of its fields, like for mbtcp-tcp2rtu
+      (exception 0x03, a broadcast is dropped). A write hidden behind a read was relayed, with --read-only too: a risk
+      if the server is a gateway to another serial line, without this check (security, breaking).
     - server: the invalid results of a mapped range (MemoryStore.map()) are logged with a rate limit, like the other
       errors of user code: a client that reads this range in a loop could fill the disk (security).
     - mbtcp-rtu2tcp: the exceptions of the Modbus/TCP server and its answers not received in time are logged in debug

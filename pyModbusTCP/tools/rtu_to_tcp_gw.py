@@ -32,7 +32,9 @@ HOW A REQUEST IS PROCESSED
    of the same bus. So is a frame with an invalid function code (0, or 0x80
    to 0xFF: the exception flag of a reply).
    A function out of --functions gets exception 0x01 "Illegal Function" and is
-   never sent to the server (see ACCESS CONTROL).
+   never sent to the server (see ACCESS CONTROL). Nor is a request of a
+   standard function that is not exactly the size of its fields: it gets
+   exception 0x03 "Illegal Data Value" (a broadcast is dropped).
 4. The PDU (function code + data) is kept unchanged and sent to the Modbus/TCP
    server (with unit id -u).
 5. The server answer PDU is checked against the request (for the standard
@@ -66,6 +68,11 @@ the read functions (0x01 to 0x04, 0x2B/0x0E) and ignores the broadcasts.
 A broadcast (with --allow-broadcast) is only relayed for a write function of
 this list (0x05, 0x06, 0x0F, 0x10, 0x15, 0x16): a read without answer has no
 meaning.
+A request of a standard function (0x01 to 0x07, 0x0B, 0x0C, 0x0F to 0x11, 0x14
+to 0x18, 0x2B/0x0E) must have exactly the size of its fields, with --functions
+all too. If the server is itself a gateway to another serial line, a slave
+there may take the bytes after a request for the next frame: a hidden request,
+to any slave, for any function (like a write behind a read, with --read-only).
 
 ERRORS SEEN BY THE RTU MASTER
 -----------------------------
@@ -73,6 +80,8 @@ ERRORS SEEN BY THE RTU MASTER
   code is returned to the master.
 - A function out of --functions (or --read-only): exception 0x01 "Illegal
   Function", from the gateway itself.
+- A request of a standard function that is not exactly the size of its fields:
+  exception 0x03 "Illegal Data Value", from the gateway itself.
 - The Modbus/TCP server is unreachable, doesn't answer before the timeout
   (-t), or its answer is not consistent with the request (see step 5):
   exception 0x0B "Gateway Target Device Failed To Respond".
@@ -174,6 +183,7 @@ except ModuleNotFoundError as _exc:
 from ..client import ModbusClient
 from ..constants import (
     BROADCAST_FUNCTION_CODES,
+    EXP_DATA_VALUE,
     EXP_GATEWAY_PATH_UNAVAILABLE,
     EXP_GATEWAY_TARGET_DEVICE_FAILED_TO_RESPOND,
     EXP_ILLEGAL_FUNCTION,
@@ -192,6 +202,7 @@ from ._rtu import (
     ModbusRTUFrame,
     SerialLink,
     hexdump,
+    request_size_ok,
     response_matches,
 )
 
@@ -493,6 +504,19 @@ class RtuToTcpWorker(SlaveSerialWorkerModel):
                                 '0x%(func_code)02X)', reason=reason, slave=req.slave_address,
                                 func_code=req.function_code)
 
+    def _handle_broadcast(self, pdu: bytes) -> None:
+        """A broadcast frame: never answered; relayed only with --allow-broadcast, never in read-only mode, and only for
+        a write function of the filter (no slave answers: a read has no meaning)."""
+        if not self.allow_broadcast:
+            logger.debug('Broadcast frame ignored (see --allow-broadcast)')
+        elif self.read_only or pdu[0] not in BROADCAST_FUNCTION_CODES or not self.functions.allows(pdu):
+            self._refused('broadcast of a function that is not a relayed write')
+        elif not request_size_ok(pdu):
+            self._refused('not the size of its fields')
+        else:
+            # without blocking the serial loop: the master doesn't wait, its next frames must be received on time
+            self._relay_broadcast(pdu)
+
     def handle_request(self) -> None:
         """Request handler implementing the TCP relay logic."""
         req = self.request
@@ -506,25 +530,21 @@ class RtuToTcpWorker(SlaveSerialWorkerModel):
             self._refused('invalid function code')
             return
         if req.slave_address == BROADCAST_ADDRESS:
-            # broadcast frame: never answered; relayed only with --allow-broadcast, never in read-only mode, and only
-            # for a write function of the filter (no slave answers: a read has no meaning)
-            if not self.allow_broadcast:
-                logger.debug('Broadcast frame ignored (see --allow-broadcast)')
-            elif self.read_only or req.function_code not in BROADCAST_FUNCTION_CODES \
-                    or not self.functions.allows(req.pdu):
-                self._refused('broadcast of a function that is not a relayed write')
-            else:
-                # without blocking the serial loop: the master doesn't wait, its next frames must be received on time
-                self._relay_broadcast(req.pdu)
+            self._handle_broadcast(req.pdu)
             return
+        resp_pdu: bytes | None = None
         if not self.functions.allows(req.pdu):
             # a function out of --functions (or --read-only): "illegal function", never sent to the server
             self._refused('function out of --functions')
-            exp_pdu = struct.pack('BB', req.function_code | 0x80, EXP_ILLEGAL_FUNCTION)
-            self.response.build(raw_pdu=exp_pdu, slave_address=req.slave_address)
-            return
-        # unicast request for the gateway: relayed to the server
-        resp_pdu, exp_code = self._relay_and_wait(req.pdu)
+            exp_code = EXP_ILLEGAL_FUNCTION
+        elif not request_size_ok(req.pdu):
+            # a standard function: exactly the size of its request, even with --functions all. The bytes after it would
+            # be a hidden request if the server is a gateway to another serial line (see request_size_ok())
+            self._refused('not the size of its fields')
+            exp_code = EXP_DATA_VALUE
+        else:
+            # unicast request for the gateway: relayed to the server
+            resp_pdu, exp_code = self._relay_and_wait(req.pdu)
         if resp_pdu:
             # regular response from Modbus/TCP client
             self.response.build(raw_pdu=resp_pdu, slave_address=req.slave_address)
