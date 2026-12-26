@@ -30,9 +30,11 @@ python -c 'import sys; print(sys.path)'
 ## How to update the pinned tools
 
 The tools of the CI, of the dev venv and of the docs are pinned by exact version (`requirements/`,
-`docs/requirements.txt`), their transitive dependencies too (`requirements/constraints.txt`). Dependabot only
-proposes their security updates, at once (and the actions of the workflows, quarterly). The other new releases are
-listed once a month in the issue "Updates of the pinned tools" (workflow `updates.yml`), or at any time:
+`docs/requirements.txt`). The transitive dependencies of the CI and of the dev venv are pinned too
+(`requirements/constraints.txt`), not the ones of the docs: each build of the docs takes their latest release (never
+in the job that builds the packages). Dependabot only proposes the security updates of the pinned tools, at once (and
+the actions of the workflows, quarterly). The other new releases are listed once a month in the issue "Updates of the
+pinned tools" (workflow `updates.yml`), or at any time:
 
 ```bash
 tools/check_updates.sh            # exit status 2: updates available
