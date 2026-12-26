@@ -14,6 +14,7 @@ import sys
 import threading
 import time
 from collections.abc import Generator, Iterator
+from types import FrameType
 from typing import Any
 from unittest import mock
 
@@ -1921,6 +1922,50 @@ def test_rtu2tcp_broadcast_backlog(caplog: pytest.LogCaptureFixture) -> None:
         worker._relay_thread.join(5.0)
     # the one in progress, then the waiting ones, in the order of the bus; never the dropped ones
     assert sent == pdus[:backlog + 1]
+
+
+@pytest.mark.parametrize('port_lost', [False, True])
+def test_rtu2tcp_stop_from_a_signal_handler(port_lost: bool, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The SIGTERM handler calls stop() in the thread of the serial loop, between any 2 lines of its code: it never
+    waits for a lock held by the code it interrupts (a request being queued, the wait for a lost port)."""
+    pytest.importorskip('serial')
+    from pyModbusTCP.tools import _rtu, rtu_to_tcp_gw
+
+    class EchoClient:
+        timeout = 0.1
+
+        def custom_request(self, pdu: bytes) -> bytes:
+            return pdu
+
+    worker = rtu_to_tcp_gw.RtuToTcpWorker(SilentSerial(), EchoClient(), slave_address=30)  # type: ignore[arg-type]
+    worker.request = _rtu.ModbusRTUFrame(rtu_frame(30, bytes.fromhex('0600010001')))
+    monkeypatch.setattr(rtu_to_tcp_gw, 'RECONNECT_DELAY', 0.01)
+    monkeypatch.setattr(worker, '_ensure_port_open', lambda: False)
+    interrupted: list[str] = []
+
+    def interrupt(frame: FrameType, event: str, _arg: Any) -> Any:
+        # like a signal handler: runs in this thread, before the next line (this function itself is not traced)
+        if event == 'line':
+            interrupted.append(frame.f_code.co_name)
+            worker.stop()
+        return interrupt
+
+    def serial_loop() -> None:
+        sys.settrace(interrupt)
+        try:
+            if port_lost:
+                worker.run()
+            else:
+                worker.handle_request()
+        finally:
+            sys.settrace(None)
+
+    # a daemon thread: a deadlock fails the test, it doesn't block the others
+    thread = threading.Thread(target=serial_loop, daemon=True)
+    thread.start()
+    thread.join(5.0)
+    assert not thread.is_alive(), f'blocked by stop() called in {interrupted[-1]}()'
+    assert ('run' if port_lost else '_submit') in interrupted
 
 
 def test_rtu2tcp_client_never_closed_while_the_relay_uses_it() -> None:

@@ -134,6 +134,8 @@ Revision history for pyModbusTCP
 
     Since 0.4.0a4 (for the testers of the pre-releases, details above):
 
+    - mbtcp-rtu2tcp: a SIGTERM received while a request was queued, or while the lost serial port was waited for, could
+      block the gateway forever (rare): stop() takes no lock now.
     - examples/server_custom_function.py: the limit on the setpoints is removed. It was only in the handler of 0x06:
       0x10 and 0x17 bypassed it (security, if this example was copied).
     - mbtcp-rtu2tcp: a request of a standard function must have exactly the size of its fields, like for mbtcp-tcp2rtu

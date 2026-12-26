@@ -147,6 +147,7 @@ import logging
 import queue
 import struct
 import sys
+import time
 from dataclasses import dataclass, field
 from threading import Event, Thread
 
@@ -223,8 +224,9 @@ class SlaveSerialWorkerModel(SerialLink):
         super().__init__(port, end_of_frame, logger)
         self.request = ModbusRTUFrame()
         self.response = ModbusRTUFrame()
-        # worker stop flag
-        self._stop = Event()
+        # worker stop flag: a bool, not an Event. stop() is called by the SIGTERM handler, which interrupts this same
+        # thread at any point: Event.set() would wait forever for a lock that the interrupted code holds
+        self._stop_asked = False
         # input buffer must be flushed at start and after each port reopen
         self._flush_pending = True
         # unexpected errors (a bug): one message per 10 s at most, a request flood can't flood the log
@@ -236,8 +238,8 @@ class SlaveSerialWorkerModel(SerialLink):
         raise NotImplementedError('Subclasses must implement handle_request')
 
     def stop(self) -> None:
-        """Ask the worker loop to exit."""
-        self._stop.set()
+        """Ask the worker loop to exit (called by a signal handler: never take a lock here)."""
+        self._stop_asked = True
 
     def _port_reopened(self) -> None:
         # the input buffer is flushed after each reopen (and at start)
@@ -283,11 +285,11 @@ class SlaveSerialWorkerModel(SerialLink):
 
     def run(self) -> None:
         """Serial worker process loop (returns after stop() is called)."""
-        while not self._stop.is_set():
+        while not self._stop_asked:
             try:
                 # lost port: wait a bit and retry (never stop)
                 if not self._ensure_port_open():
-                    self._stop.wait(RECONNECT_DELAY)
+                    time.sleep(RECONNECT_DELAY)
                     continue
                 # flush serial buffer
                 if self._flush_pending:
@@ -356,8 +358,9 @@ class RtuToTcpWorker(SlaveSerialWorkerModel):
         self.functions = READ_ONLY_FUNCTIONS if read_only else DEFAULT_FUNCTIONS if functions is None else functions
         # requests refused by the filters: one message per 10 s at most (a master in a loop can't flood the log)
         self._refused_log = LogThrottle(logger, level=logging.INFO)
-        # requests for the relay thread (None: stop), in the order of the bus; only the serial loop puts in it
-        self._jobs: queue.Queue[_RelayJob | None] = queue.Queue()
+        # requests for the relay thread (None: stop), in the order of the bus; only the serial loop puts requests in it.
+        # A SimpleQueue: its put() is reentrant, stop() can interrupt another one (see _stop_asked)
+        self._jobs: queue.SimpleQueue[_RelayJob | None] = queue.SimpleQueue()
         self._relay_thread: Thread | None = None
         self._bcast_dropped_log = LogThrottle(logger)
         # responses of the server refused by response_matches(): one message per 10 s at most
@@ -459,7 +462,7 @@ class RtuToTcpWorker(SlaveSerialWorkerModel):
         assert job.done is not None
         # each request waiting before it ends within the timeout of the client: check the stop flag meanwhile
         while not job.done.wait(IDLE_POLL_DELAY):
-            if self._stop.is_set():
+            if self._stop_asked:
                 return None, EXP_GATEWAY_TARGET_DEVICE_FAILED_TO_RESPOND
         return job.result
 
