@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 #
 # Regenerate requirements/constraints.txt: the exact version of every transitive dependency of the dev and CI tools
-# (the dependencies of twine, pip-audit, pytest, mypy, flake8...), the versions released 7 days ago at the latest.
+# (the dependencies of twine, pip-audit, pytest, mypy, flake8...), the versions released 21 days ago at the latest.
 #
 # Usage:
 #   tools/update_constraints.sh [-p PYTHON] [-d DAYS] [-h]
 #
 # Options:
 #   -p PYTHON    Python interpreter for the temporary venv of uv (default: python3)
-#   -d DAYS      only the versions released DAYS days ago or more (default: 7, the cooldown of the pins)
+#   -d DAYS      only the versions released DAYS days ago or more (default: 21, the cooldown of the pins)
 #   -h           show this help
 #
 # The resolution is universal (uv pip compile --universal): one file for every Python release of the matrix (3.10 and
@@ -21,7 +21,7 @@
 set -euo pipefail
 
 PYTHON="python3"
-DAYS=7
+DAYS=21
 # the tool of the resolution, at an exact version (installed with the same cooldown)
 UV_VERSION="0.13.10"
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# List the pinned Python tools that have a newer release, 7 days old or more (the security updates come from
+# List the pinned Python tools that have a newer release, 21 days old or more (the security updates come from
 # Dependabot, at once: see .github/dependabot.yml). Nothing is changed: update the pins by hand, then run
 # tools/update_constraints.sh and the CI.
 #
@@ -9,7 +9,7 @@
 #
 # Options:
 #   -p PYTHON    Python interpreter for the temporary venv (default: python3)
-#   -d DAYS      only the releases DAYS days old or more (default: 7, the cooldown of the pins)
+#   -d DAYS      only the releases DAYS days old or more (default: 21, the cooldown of the pins)
 #   -o REPORT    also write the report to this file, in Markdown (the issue of the workflow updates.yml); the
 #                console gets plain text
 #   -h           show this help
@@ -23,7 +23,7 @@
 set -euo pipefail
 
 PYTHON="python3"
-DAYS=7
+DAYS=21
 REPORT=""
 
 usage() {
@@ -88,9 +88,9 @@ FILES = {'requirements/build.txt': '3.10', 'requirements/ci.txt': '3.10', 'requi
          'docs/requirements.txt': '3.13'}
 
 
-def latest(name: str, python: str) -> tuple[str | None, str]:
-    """The latest release of name, DAYS days old or more, with a wheel for this Python release, or None and the
-    error of pip (its last ERROR line, its whole output on stderr)."""
+def latest(name: str, python: str, days: str = days) -> tuple[str | None, str]:
+    """The latest release of name, days old or more (default: DAYS), with a wheel for this Python release, or
+    None and the error of pip (its last ERROR line, its whole output on stderr)."""
     report = f'{tmp_dir}/report.json'
     cmd = [sys.executable, '-m', 'pip', 'install', '--quiet', '--disable-pip-version-check', '--no-input',
            '--index-url', 'https://pypi.org/simple/', '--dry-run', '--ignore-installed', '--no-deps',
@@ -121,8 +121,9 @@ for path, python in FILES.items():
                 errors.append((name, current, f'? (Python {python_floor}: {error})', path))
             elif Version(new) > Version(current):
                 rows.append((name, current, new, path))
-            elif Version(new) < Version(current):
-                # the pinned release needs a newer Python than the oldest one that the file must support
+            elif Version(new) < Version(current) and latest(f'{name}=={current}', python_floor, '0')[0] is None:
+                # not only a pin younger than DAYS days (like a security update, never delayed): the pinned release
+                # needs a newer Python than the oldest one that the file must support
                 errors.append((name, current, f'{new} (the pin needs a newer Python than {python_floor})', path))
 
 # the same table twice: aligned columns for the console, Markdown for the report of -o (an issue)

@@ -38,11 +38,11 @@ listed once a month in the issue "Updates of the pinned tools" (workflow `update
 tools/check_updates.sh            # exit status 2: updates available
 ```
 
-Only the releases 7 days old or more are listed (a compromised release is usually found and removed before). To
-update, on a branch:
+Only the releases 21 days old or more are listed: PyPI accepts new files in a release for 14 days, plus 7 days for a
+compromised one to be found and removed. To update, on a branch:
 
 1. Set the new versions of the report in `requirements/*.txt` or `docs/requirements.txt` (a tool of `build.txt`:
-   update its dependencies listed there too, `pip install --uploaded-prior-to P7D build hatchling`, then
+   update its dependencies listed there too, `pip install --uploaded-prior-to P21D build hatchling`, then
    `pip freeze`).
 2. Regenerate the transitive dependencies: `tools/update_constraints.sh`.
 3. Rebuild the dev venv (`./init_dev_venv.sh`), run `tools/code_audit.sh -a`, then push: the CI checks the whole

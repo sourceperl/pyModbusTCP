@@ -2,7 +2,7 @@
 # of these tools never runs in the CI before a reviewed pull request updates it here (Dependabot for a security
 # update, by hand for the others: tools/check_updates.sh, HOWTO-pkg-devel.md).
 # Their own dependencies (pycodestyle, iniconfig...) are pinned too: the ones of the build tools (packaging,
-# pluggy...) in build.txt, the others in constraints.txt (generated, releases 7 days old or more), both included
+# pluggy...) in build.txt, the others in constraints.txt (generated, releases 21 days old or more), both included
 # here. The dev venv (./init_dev_venv.sh) installs them too (requirements/dev.txt).
 # Every version must support Python 3.10 to 3.14 (the matrix of the tests), except a linter that a marker installs
 # only on the Python releases it supports (python_version >= ...): the CI runs it only on these releases (the job
