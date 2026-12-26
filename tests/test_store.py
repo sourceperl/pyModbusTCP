@@ -1029,9 +1029,12 @@ class TestAddressRanges(ServerTestCase):
             self.assertEqual(c.last_except, EXP_DATA_ADDRESS)
 
     def test_invalid_ranges(self) -> None:
-        for kwargs in ({'holding_registers': range(-1, 10)}, {'holding_registers': range(0x10001)},
-                       {'coils': range(0, 10, 2)}, {'coils': range(10, 5)}, {'coils': 0x10001}, {'coils': True},
-                       {'coils': '100'}, {'size': range(10)}):
+        # bad values are typed Any: some are deliberately not of the annotated type
+        bad_ranges: tuple[dict[str, Any], ...] = (
+            {'holding_registers': range(-1, 10)}, {'holding_registers': range(0x10001)},
+            {'coils': range(0, 10, 2)}, {'coils': range(10, 5)}, {'coils': 0x10001}, {'coils': True},
+            {'coils': '100'}, {'size': range(10)})
+        for kwargs in bad_ranges:
             with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
                 MemoryStore(**kwargs)
 
