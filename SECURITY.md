@@ -33,7 +33,8 @@ supported.
   if every interface of the host is trusted, prefer the address of the interface that needs it.
 - **Don't run the server as root** to listen on port 502 (a privileged port on Unix systems). Use a port above
   1023 with a redirection on the firewall, or give the capability `CAP_NET_BIND_SERVICE` to the Python
-  interpreter of a dedicated virtual environment.
+  interpreter of a dedicated virtual environment that only the account of the server can enter (`chmod 700`), or to
+  its systemd service (`AmbientCapabilities`).
 - **Install the package in a virtual environment** (`python -m venv`), not with `sudo pip install`, and pin its
   version.
 - **Limit the published device identification** (function 0x2B/0x0E): every object set in

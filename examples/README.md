@@ -21,6 +21,7 @@ would give the capability to `/usr/bin/python3`, so to every Python script of th
 
 ```bash
 python3 -m venv --copies venv
+chmod 700 venv                   # only for your account: the others can't run its interpreters
 venv/bin/pip install pyModbusTCP
 ```
 
@@ -29,6 +30,7 @@ To convert an existing virtual environment (installed packages are kept):
 ```bash
 find venv/bin -maxdepth 1 -type l -name 'python*' -delete   # remove the python, python3, python3.x links
 python3 -m venv --copies --upgrade venv                     # replace them by real copies
+chmod 700 venv                                              # only for your account
 ```
 
 ### 2. Give the capability to the interpreter
@@ -54,7 +56,9 @@ Any interpreter of this venv has the capability (`venv/bin/python`, `python3` or
 ### Precautions
 
 - Every script run with this interpreter can listen on a low port: keep this virtual environment for the Modbus server
-  only, and don't let other users modify it.
+  only.
+- The capability is on the file, not on your account: without the `chmod 700`, every account of the host can run this
+  interpreter to listen on port 502 (or any port below 1024), and answer in place of the server while it is stopped.
 - Never give the capability to a development venv (like the one of `./init_dev_venv.sh`): pip, pytest, the build tools
   and every package installed there would run with it.
 - Never give the capability to the system interpreter (`/usr/bin/python3`), and never work around the error above with
@@ -62,6 +66,20 @@ Any interpreter of this venv has the capability (`venv/bin/python`, `python3` or
 - The capability is lost when the interpreter is replaced (Python update, `--upgrade`, venv recreated): run `setcap`
   again.
 - To remove it: `for f in venv/bin/python venv/bin/python3 venv/bin/python3.*; do sudo setcap -r "$f"; done`.
+
+### With systemd: no capability on a file
+
+For a server started by systemd, let the unit give the capability to this service alone: no `setcap`, and any virtual
+environment works (without `--copies`).
+
+```ini
+[Service]
+User=modbus
+ExecStart=/opt/modbus/venv/bin/mbtcp-server -H 192.168.1.10 -p 502
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=yes
+```
 
 ### In every case
 

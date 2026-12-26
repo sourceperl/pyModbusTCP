@@ -134,6 +134,8 @@ Revision history for pyModbusTCP
 
     Since 0.4.0a4 (for the testers of the pre-releases, details above):
 
+    - docs, port 502 without root: "chmod 700" on the virtual environment, without it every account of the host can use
+      the capability of its interpreters (security, do it on an existing one). Unit for systemd, without setcap.
     - mbtcp-rtu2tcp: a SIGTERM received while a request was queued, or while the lost serial port was waited for, could
       block the gateway forever (rare): stop() takes no lock now.
     - examples/server_custom_function.py: the limit on the setpoints is removed. It was only in the handler of 0x06:

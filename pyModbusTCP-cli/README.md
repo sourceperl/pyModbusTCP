@@ -100,6 +100,7 @@ environment dedicated to the tools instead:
 
 ```bash
 python3 -m venv --copies ~/mbtcp-venv          # --copies: real interpreter files, not links to the system one
+chmod 700 ~/mbtcp-venv                         # else every account of the host could use the capability
 ~/mbtcp-venv/bin/pip install pyModbusTCP-cli
 # the 3 interpreters of the venv (python, python3, python3.x: 3 separate files with --copies), one at a time
 for f in ~/mbtcp-venv/bin/python ~/mbtcp-venv/bin/python3 ~/mbtcp-venv/bin/python3.*; do
