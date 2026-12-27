@@ -203,8 +203,10 @@ check_detail() {
                 echo "$count known vulnerability(ies)"
             elif grep -qE 'ConnectionError|HTTPSConnectionPool|Max retries exceeded|NameResolutionError' "$log"; then
                 echo "network error (pip-audit needs the network)"
-            elif [[ "$(grep -c '^No known vulnerabilities found' "$log")" -eq 2 ]]; then
-                echo "no known vulnerability (venv and docs/requirements.txt)"
+            elif [[ "$(grep -c '^No known vulnerabilities found' "$log")" \
+                    -eq "$(grep -c '^\$ python -m pip_audit' "$log")" ]]; then
+                # every audit started has its result
+                echo "no known vulnerability (venv, requirements/ and docs/requirements.txt)"
             fi
             ;;
     esac
@@ -232,7 +234,7 @@ tool_version() {
     "$PYTHON" -m "$(check_module "$1")" --version 2>/dev/null | head -n 1
 }
 
-# the 2 audits of pip-audit, both always run: failed (status 1) if one of them fails
+# the audits of pip-audit (the venv, then each file of pins), all always run: failed (status 1) if one of them fails
 pip_audit_all() {
     local status=0
     # the packages installed for PYTHON (the dev tools and their dependencies), not the editable installs of this

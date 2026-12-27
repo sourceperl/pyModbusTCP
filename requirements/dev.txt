@@ -1,6 +1,7 @@
 # Tools of the dev venv (./init_dev_venv.sh), each pinned to an exact version like the ones of the CI: the local
 # checks give the results of the CI, and a release (tools/build_dist.sh, no build isolation) is built and checked by
-# known versions of build, hatchling and twine. Dependabot (.github/dependabot.yml) updates them.
+# known versions of build, hatchling and twine. Dependabot (.github/dependabot.yml) only proposes their security
+# updates, the others are made by hand (tools/check_updates.sh, HOWTO-pkg-devel.md).
 
 # the tools of the CI: flake8 (Python 3.11 and later only), pytest, mypy, types-pyserial, pyserial, and the build
 # environment of a release (build.txt: build, hatchling, their dependencies and pip)

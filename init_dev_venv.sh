@@ -143,8 +143,6 @@ Environment ready.
     Dependency audit: tools/code_audit.sh pip-audit   (known vulnerabilities, needs the network)
     Type check:       mypy --strict pyModbusTCP
     Run a tool:       python -m pyModbusTCP.tools {server,client,tcp2rtu,rtu2tcp,rtu-scan} --help
-    Build:            python -m build --no-isolation --outdir dist .
-    Check the build:  twine check dist/*
 EOF
 
 if [[ "$WITH_TOOLS" -eq 1 ]]; then
@@ -152,7 +150,11 @@ if [[ "$WITH_TOOLS" -eq 1 ]]; then
 
   Commands (package pyModbusTCP-cli, $TOOLS_DIR/):
     Commands:         mbtcp-server, mbtcp-client, mbtcp-tcp2rtu, mbtcp-rtu2tcp, mbtcp-rtu-scan (--help for each)
-    Build:            python -m build --no-isolation --outdir dist $TOOLS_DIR
-    Check the build:  twine check dist/*
 EOF
 fi
+
+cat <<EOF
+
+  Packages (HOWTO-PyPi.md):
+    Build and check:  tools/build_dist.sh -t          (both packages in dist/, needs the network)
+EOF
