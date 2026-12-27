@@ -74,8 +74,26 @@ ERRORS SEEN BY THE TCP CLIENT
 - More than 16 requests waiting, more than 2 requests of the same client host
   waiting or in progress, or serial worker unavailable: Modbus exception 0x0A
   "Gateway Path Unavailable".
+- A write that waited more than --write-max-age for the serial line: Modbus
+  exception 0x0A too, the slave never received it (see OLD WRITES).
 - A broadcast while --broadcast-buffer broadcasts already wait for the bus:
   Modbus exception 0x06 "Slave Device Busy".
+
+OLD WRITES
+----------
+A request can wait for its turn on the serial line (up to 16 of them, each one
+can hold the line for the whole timeout -t). A write executed long after its
+client gave up is dangerous: the client saw a failure. Just before a request
+is written on the serial line:
+- if its client has closed the TCP connection, it is dropped, never written;
+- if it is a write (any function that is not a read of --read-only) and it
+  waited more than --write-max-age (default 10 s), it is refused with
+  exception 0x0A, never written. This covers a client that gives up but keeps
+  its connection open: set it close to the timeout of the clients.
+With a long timeout (-t), a write behind a request to a silent slave can wait
+more than the default: set a longer --write-max-age if it must be kept.
+A request already on the serial line can't be cancelled: after a timeout of
+the client, read the value back to know if the write was executed.
 
 SERIAL PORT FAILURE
 -------------------
@@ -210,6 +228,7 @@ import queue
 import sys
 import time
 from collections import deque
+from collections.abc import Callable
 from threading import Condition, Event, Lock
 
 from ._common import (
@@ -275,6 +294,7 @@ from ..server._common import (
     host_key,
 )
 from ..server._validators import validate_ipv6_host_prefix
+from ..server.session import always_connected
 from . import _rtu
 from ._rtu import (
     BROADCAST_ADDRESS,
@@ -308,6 +328,9 @@ MAX_BROADCAST_BUFFER = QUEUE_SIZE // 2
 # a broadcast that waited longer for the bus is dropped (s): an old write is never applied long after its send
 DEFAULT_BROADCAST_MAX_AGE = 10.0
 MAX_BROADCAST_MAX_AGE = 60.0
+# the same for the other writes (s): refused, never written on the bus. The max is the one of a long serial timeout
+DEFAULT_WRITE_MAX_AGE = 10.0
+MAX_WRITE_MAX_AGE = 3600.0
 
 
 def broadcast_error(pdu: bytes) -> int:
@@ -382,15 +405,19 @@ class CheckedRTUFrame(_rtu.ModbusRTUFrame):
 class RtuQuery:
     """Request container to deal with modbus serial worker."""
 
-    def __init__(self, host: str = '') -> None:
+    def __init__(self, host: str = '', client_connected: Callable[[], bool] = always_connected) -> None:
         # client host of the request (see host_key()): the serial line is shared in turn between the hosts
         self.host = host
         self.completed = Event()
         # set when the client session stopped waiting: the worker skips the request (the line is not used for it)
         self.cancelled = False
+        # is the client still there? (see Request.client_connected)
+        self.client_connected = client_connected
+        # set by the worker for a write that waited too long: refused, never written on the bus
+        self.too_old = False
         self.request = CheckedRTUFrame()
         self.response = CheckedRTUFrame()
-        # time the request was queued (a broadcast that waited too long for the bus is dropped)
+        # time the request was queued (a write that waited too long for the bus is never written)
         self.queued_at = time.monotonic()
 
     @property
@@ -459,7 +486,8 @@ class TcpToRtuWorker(_rtu.SerialLink):
                  ipv6_host_prefix: int = HOST_IPV6_PREFIX,
                  broadcast_delay: float = DEFAULT_BROADCAST_DELAY,
                  broadcast_buffer: int = DEFAULT_BROADCAST_BUFFER,
-                 broadcast_max_age: float = DEFAULT_BROADCAST_MAX_AGE) -> None:
+                 broadcast_max_age: float = DEFAULT_BROADCAST_MAX_AGE,
+                 write_max_age: float = DEFAULT_WRITE_MAX_AGE) -> None:
         # public
         self.timeout = timeout
         # request filters (see refusal_code())
@@ -487,6 +515,11 @@ class TcpToRtuWorker(_rtu.SerialLink):
                 or not 0 < broadcast_max_age <= MAX_BROADCAST_MAX_AGE:
             raise ValueError(f'broadcast max age must be more than 0 and at most {MAX_BROADCAST_MAX_AGE:g} s')
         self.broadcast_max_age = float(broadcast_max_age)
+        # max time the other writes wait for the bus
+        if isinstance(write_max_age, bool) or not isinstance(write_max_age, (int, float)) \
+                or not 0 < write_max_age <= MAX_WRITE_MAX_AGE:
+            raise ValueError(f'write max age must be more than 0 and at most {MAX_WRITE_MAX_AGE:g} s')
+        self.write_max_age = float(write_max_age)
         # the serial port, the interframe and end of frame delays
         super().__init__(port, end_of_frame, logger)
         # internal request queue: the hosts are served in turn (round robin), QUEUE_SIZE waiting requests at most
@@ -501,6 +534,8 @@ class TcpToRtuWorker(_rtu.SerialLink):
         self._overloaded_log = LogThrottle(logger)
         self._broadcast_busy_log = LogThrottle(logger, level=logging.INFO)
         self._broadcast_dropped_log = LogThrottle(logger)
+        self._abandoned_log = LogThrottle(logger, level=logging.INFO)
+        self._too_old_log = LogThrottle(logger)
         self._stray_log = LogThrottle(logger)
         self._error_log = LogThrottle(logger, level=logging.ERROR)
         # broadcasts in the queue (waiting for the bus), at most broadcast_buffer
@@ -595,11 +630,7 @@ class TcpToRtuWorker(_rtu.SerialLink):
             except queue.Empty:
                 continue
             self._last_take = time.monotonic()
-            if rtu_query.cancelled:
-                # nobody waits for its answer anymore: don't hold the serial line for it
-                rtu_query.completed.set()
-                continue
-            if rtu_query.is_broadcast and not self._broadcast_on_time(rtu_query):
+            if not self._still_wanted(rtu_query):
                 rtu_query.completed.set()
                 continue
             try:
@@ -626,6 +657,35 @@ class TcpToRtuWorker(_rtu.SerialLink):
         self._drain_queue()
         # the events counted by the rate limited logs, not logged yet
         flush_log_throttles(self)
+
+    def _still_wanted(self, rtu_query: RtuQuery) -> bool:
+        """A request taken from the queue: True if it must still be written on the bus.
+
+        A write executed long after its client gave up is dangerous: the client saw a failure. So a request is skipped
+        if its client has closed the connection, and a write (any function that is not a known read) is refused if it
+        waited more than write_max_age: a client can also give up without closing its connection.
+        """
+        if rtu_query.is_broadcast:
+            # its client already has its response, it may have closed the connection since
+            return self._broadcast_on_time(rtu_query)
+        # checked after the silent interval of the bus (it can be long after a broadcast), just before the write
+        self._wait_bus_idle()
+        if rtu_query.cancelled:
+            # nobody waits for its answer anymore: don't hold the serial line for it
+            return False
+        if not rtu_query.client_connected():
+            self._abandoned_log.event('Request dropped, its client closed the connection: %(count)d request(s) (last '
+                                      'for unit %(unit_id)d, from %(host)s)',
+                                      unit_id=rtu_query.request.slave_address, host=rtu_query.host)
+            return False
+        age = time.monotonic() - rtu_query.queued_at
+        if age <= self.write_max_age or READ_ONLY_FUNCTIONS.allows(rtu_query.request.pdu):
+            return True
+        rtu_query.too_old = True
+        self._too_old_log.event('Write refused, too old for the bus: %(count)d request(s) (last for unit %(unit_id)d, '
+                                'waited %(age).1f s, max %(max_age)g s)', unit_id=rtu_query.request.slave_address,
+                                age=age, max_age=self.write_max_age)
+        return False
 
     def _broadcast_on_time(self, rtu_query: RtuQuery) -> bool:
         """A broadcast taken from the queue: True if it can still be written, False if it waited too long."""
@@ -731,8 +791,8 @@ class TcpToRtuWorker(_rtu.SerialLink):
 
         :param host: client host of the request (see host_key()), the serial line is shared in turn between hosts
         :returns: the response PDU of the slave
-        :raises ModbusException: gateway overloaded or serial worker not responding (0x0A), no valid answer (0x0B),
-            broadcast while the broadcast buffer is full (0x06)
+        :raises ModbusException: gateway overloaded, serial worker not responding or write that waited too long (0x0A),
+            no valid answer (0x0B), broadcast while the broadcast buffer is full (0x06)
         """
         if req.ctx.unit_id == BROADCAST_ADDRESS:
             return self._relay_broadcast(req, host)
@@ -801,7 +861,7 @@ class TcpToRtuWorker(_rtu.SerialLink):
         :raises ModbusException: gateway overloaded (0x0A)
         """
         # init a serial exchange from the request
-        rtu_query = RtuQuery(host)
+        rtu_query = RtuQuery(host, req.client_connected)
         rtu_query.request.build(raw_pdu=req.pdu, slave_address=req.ctx.unit_id)
         try:
             # add a request in the serial worker queue, can raise queue.Full
@@ -816,7 +876,7 @@ class TcpToRtuWorker(_rtu.SerialLink):
     def _run_query(self, req: Request, host: str) -> RtuQuery:
         """Queue the request for the serial line and wait for the end of its exchange.
 
-        :raises ModbusException: gateway overloaded or serial worker not responding (0x0A)
+        :raises ModbusException: gateway overloaded, serial worker not responding or write that waited too long (0x0A)
         """
         rtu_query = self._queue(req, host)
         # wait result, as long as the worker goes on with the queue: the time in the queue has no useful bound (the
@@ -831,6 +891,9 @@ class TcpToRtuWorker(_rtu.SerialLink):
                 rtu_query.cancelled = True
                 logger.error('Serial worker not responding (unit %d)', rtu_query.request.slave_address)
                 raise GatewayPathUnavailable()
+        if rtu_query.too_old:
+            # 0x0A, not 0x0B: the client knows that the slave never received this write
+            raise GatewayPathUnavailable()
         return rtu_query
 
 
@@ -864,6 +927,17 @@ def broadcast_max_age(value: str) -> float:
         raise argparse.ArgumentTypeError(f'{value!r} is not a number') from None
     if not 0 < age <= MAX_BROADCAST_MAX_AGE:
         raise argparse.ArgumentTypeError(f'{value!r} out of 0 (excluded) to {MAX_BROADCAST_MAX_AGE:g} s')
+    return age
+
+
+def write_max_age(value: str) -> float:
+    """argparse type: the max time a write waits for the bus (0 excluded to MAX_WRITE_MAX_AGE s)."""
+    try:
+        age = float(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f'{value!r} is not a number') from None
+    if not 0 < age <= MAX_WRITE_MAX_AGE:
+        raise argparse.ArgumentTypeError(f'{value!r} out of 0 (excluded) to {MAX_WRITE_MAX_AGE:g} s')
     return age
 
 
@@ -924,6 +998,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument('--broadcast-max-age', type=broadcast_max_age, default=DEFAULT_BROADCAST_MAX_AGE,
                         metavar='S', help='a broadcast that waited longer for the bus is dropped, up to '
                                           f'{MAX_BROADCAST_MAX_AGE:g} s (default: {DEFAULT_BROADCAST_MAX_AGE:g})')
+    parser.add_argument('--write-max-age', type=write_max_age, default=DEFAULT_WRITE_MAX_AGE, metavar='S',
+                        help='a write to a slave that waited longer for the bus is refused (exception 0x0A), up to '
+                             f'{MAX_WRITE_MAX_AGE:g} s (default: {DEFAULT_WRITE_MAX_AGE:g})')
     parser.add_argument('-b', '--baudrate', type=positive_int, default=9600, help='serial rate (default: 9600)')
     parser.add_argument('--bytesize', type=int, choices=(7, 8), default=8, help='data bits (default: 8)')
     parser.add_argument('--parity', choices=('N', 'E', 'O'), default='N', help='parity (default: N)')
@@ -961,7 +1038,8 @@ def main(argv: list[str] | None = None) -> int:
                                        functions=args.functions, ipv6_host_prefix=args.ipv6_host_prefix,
                                        broadcast_delay=args.broadcast_delay,
                                        broadcast_buffer=args.broadcast_buffer,
-                                       broadcast_max_age=args.broadcast_max_age)
+                                       broadcast_max_age=args.broadcast_max_age,
+                                       write_max_age=args.write_max_age)
         logger.debug('Interframe delay %.4f s, end of frame delay %.4f s',
                      serial_worker.interframe_delay, serial_worker.end_of_frame)
 

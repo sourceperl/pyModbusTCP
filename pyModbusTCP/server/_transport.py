@@ -5,6 +5,7 @@ from __future__ import annotations
 import errno
 import ipaddress
 import logging
+import select
 import socket
 import sys
 import time
@@ -412,6 +413,30 @@ class CustomThreadingTCPServer(ThreadingTCPServer):
             self._remove_session(request)
 
 
+def is_connected(sock: socket.socket) -> bool:
+    """Return False if the peer has closed (FIN) or reset (RST) the connection of sock, without blocking.
+
+    The bytes waiting on the socket (like a next request) are not read. They hide the end of the stream after them,
+    except on Linux (POLLRDHUP). A peer that only closed its sending side is seen as closed: nothing can tell the
+    difference. A peer lost without a FIN (cable unplugged...) is seen as connected.
+    """
+    try:
+        # poll(): no limit on the fd value, select() only on Windows (no poll(), but no such limit either)
+        if sys.platform == 'win32':
+            readable = bool(select.select([sock], [], [], 0)[0])
+        else:
+            rdhup = getattr(select, 'POLLRDHUP', 0)
+            poller = select.poll()
+            poller.register(sock, select.POLLIN | rdhup)
+            events = poller.poll(0)
+            if any(event & rdhup for _, event in events):
+                return False
+            readable = bool(events)
+        return not readable or sock.recv(1, socket.MSG_PEEK) != b''
+    except (OSError, ValueError):
+        return False
+
+
 class ModbusRequestHandler(BaseRequestHandler):
     # default socket timeout (in s) on blocking operations
     _SOCKET_TIMEOUT: float = 1.0
@@ -499,6 +524,7 @@ class ModbusRequestHandler(BaseRequestHandler):
         # try/except: end the thread of the session on an Error of the server (errors.Error, like a NetworkError) or an
         # OSError of its socket, which also closes the TCP session
         session_data = SessionData()
+        session_data.client_connected = lambda: is_connected(self.request)
         # the server that created this handler (BaseRequestHandler.server is typed BaseServer)
         server = cast(CustomThreadingTCPServer, self.server)
         try:

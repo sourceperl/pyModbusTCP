@@ -180,6 +180,15 @@ of a slave (0x03 or 0x02) and is never written on the bus. A broadcast that wait
 builds a backlog of old writes, applied long after it stopped. The buffer is shared by all the client hosts: a host
 that floods it delays the broadcasts of the others (0x06), never their other requests.
 
+The other requests wait for the line too (16 at most, each one can hold it for the whole timeout `-t`). A write executed
+long after its client gave up is a risk for the process: an operator saw a failure, and may have sent another command.
+Just before a request is written on the serial line, it is dropped if its client has closed the TCP connection, and a
+write (any function that is not a read of `--read-only`) that waited more than `--write-max-age` (10 s by default) gets
+the exception 0x0A (gateway path unavailable) and is never written. Limits: a client that gives up without closing its
+connection (or a link lost without a TCP close) is only covered by `--write-max-age`, set it close to the timeout of the
+clients; a request already on the line can't be cancelled, read the value back after a timeout. A client that closes the
+sending side of its connection before the response is taken for a client that left.
+
 With N client hosts that send requests at the same time, each one gets 1/N of the serial line: many hosts can
 still slow down the others. As for the server, `--allow` and the firewall are the real protections.
 

@@ -477,7 +477,8 @@ class ModbusServer:
         handler, store = routed
         ctx = RequestContext(client=client, unit_id=unit_id, function_code=func_code)
         try:
-            response = handler(Request(pdu=request.pdu.raw, ctx=ctx, store=store, device_id=self.device_id))
+            response = handler(Request(pdu=request.pdu.raw, ctx=ctx, store=store, device_id=self.device_id,
+                                       client_connected=session_data.client_connected))
             send_pdu.raw = _checked_response(response, func_code)
         except ModbusException as e:
             code = e.code

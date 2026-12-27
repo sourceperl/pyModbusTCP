@@ -381,6 +381,8 @@ exception:
       with req.store.transaction() as tx:        # NOT checked: the access of the application, for any client
           tx.write(Space.HOLDING_REGISTERS, address, [value])
 
+- A handler that makes a request wait (for another bus, a lock...) tests ``req.client_connected()`` just before it acts:
+  ``False`` once the client has closed the connection, it no longer waits for the response. The call never blocks.
 - ``req.unpack()`` and ``req.reply()`` use the byte order prefix of their :mod:`struct` format (``'<HH'`` for the
   little endian data of a private function...). Without prefix, a format is big endian, the byte order of Modbus
   (not the native order of :mod:`struct`). The function code of ``reply()`` is a single byte, before the fields.

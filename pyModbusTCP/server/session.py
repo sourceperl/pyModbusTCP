@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ipaddress
+from collections.abc import Callable
 
 from ._common import client_ip
 from .frames import Frame
@@ -35,11 +36,18 @@ class ClientInfo:
         return f'ClientInfo(address={self.address!r}, port={self.port!r})'
 
 
+def always_connected() -> bool:
+    """The client_connected() of a Request built without a TCP session (a direct call of a handler, a test)."""
+    return True
+
+
 class SessionData:
     """ Container class for server session data. """
 
     def __init__(self) -> None:
         self.client = ClientInfo()
+        # is the TCP connection of the client still open? Set by the handler of the session (see Request)
+        self.client_connected: Callable[[], bool] = always_connected
         self.request = Frame()
         self.response = Frame()
 

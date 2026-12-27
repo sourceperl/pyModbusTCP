@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import struct
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from ..constants import (
@@ -53,6 +53,7 @@ from .errors import (
     IllegalFunction,
     PDUDecodeError,
 )
+from .session import always_connected
 from .store import DataStore, RequestContext, Space, Transaction
 
 if TYPE_CHECKING:
@@ -75,6 +76,9 @@ class Request:
     store: DataStore
     # the device identification of the server (function 0x2B/0x0E), if any
     device_id: DeviceIdentification | None = None
+    # False once the client has closed the TCP connection of the request (nobody waits for the response anymore), for a
+    # handler that makes the request wait: a check without blocking, from any thread
+    client_connected: Callable[[], bool] = field(default=always_connected, repr=False, compare=False)
 
     @property
     def function_code(self) -> int:

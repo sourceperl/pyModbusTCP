@@ -959,6 +959,85 @@ def test_tcp2rtu_broadcast_max_age() -> None:
         assert [frame[3] for _, frame in port.writes] == [0, 1]
 
 
+def queue_behind_silent_slave(port: Any, pdu: str, wait: float, close: str = '', extra: bytes = b'',
+                              **kwargs: Any) -> bytes:
+    """A request of 127.0.0.1 to unit 9, queued behind a read of a silent slave that holds the line for 1 s (the
+    timeout of broadcast_gateway()).
+
+    :param close: end of the connection just after the request: 'fin', 'rst' or '' (kept open)
+    :param extra: bytes sent after the request, before the end of the connection
+    :returns: the response frame received (empty if the connection is closed)
+    """
+    raw = bytes.fromhex(pdu)
+    with broadcast_gateway(port, **kwargs) as tcp_port:
+        first = socket.create_connection(('127.0.0.1', tcp_port), timeout=5.0)
+        first.sendall(struct.pack('>HHHBBHH', 1, 0, 6, 50, 0x03, 0, 1))
+        wait_deadline = time.monotonic() + 5.0
+        while not port.writes and time.monotonic() < wait_deadline:
+            time.sleep(0.01)
+        sock = socket.create_connection(('127.0.0.1', tcp_port), timeout=5.0)
+        sock.sendall(struct.pack('>HHHB', 2, 0, len(raw) + 1, 9) + raw + extra)
+        response = b''
+        if close:
+            time.sleep(0.2)
+            if close == 'rst':
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack('ii', 1, 0))
+            sock.close()
+        else:
+            response = sock.recv(300)
+            sock.close()
+        time.sleep(wait)
+        first.close()
+    return response
+
+
+@pytest.mark.parametrize('close', ['fin', 'rst'])
+@pytest.mark.parametrize('pdu', ['06000a002a', '0300000001'])
+def test_tcp2rtu_abandoned_request(pdu: str, close: str) -> None:
+    """A request still in the queue when its client closes the connection is never written on the bus."""
+    pytest.importorskip('serial')
+    port = TimedSerial()
+    queue_behind_silent_slave(port, pdu, wait=1.5, close=close)
+    assert [frame[0] for _, frame in port.writes] == [50]
+
+
+@pytest.mark.skipif(not sys.platform.startswith('linux'), reason='POLLRDHUP is only on Linux')
+def test_tcp2rtu_abandoned_request_with_data_after() -> None:
+    """The bytes of a next request don't hide the end of the connection."""
+    pytest.importorskip('serial')
+    port = TimedSerial()
+    queue_behind_silent_slave(port, '06000a002a', wait=1.5, close='fin', extra=b'\x00\x03\x00')
+    assert [frame[0] for _, frame in port.writes] == [50]
+
+
+@pytest.mark.parametrize('pdu, max_age, exp_code, written', [
+    ('06000a002a', 0.3, 0x0A, False),       # a write too old: refused, the slave never gets it
+    ('4100', 0.3, 0x0A, False),             # a vendor function may write
+    ('0300000001', 0.3, 0x0B, True),        # a read has no max age
+    ('2b0e0100', 0.3, 0x0B, True),
+    ('06000a002a', 5.0, 0x0B, True),        # a write on time
+])
+def test_tcp2rtu_write_max_age(pdu: str, max_age: float, exp_code: int, written: bool) -> None:
+    """A write that waited more than write_max_age gets exception 0x0A and is never written on the bus."""
+    pytest.importorskip('serial')
+    port = TimedSerial()
+    response = queue_behind_silent_slave(port, pdu, wait=0.0, write_max_age=max_age,
+                                         functions=FunctionFilter.parse('all'))
+    assert response[7:] == bytes([int(pdu[:2], 16) | 0x80, exp_code])
+    assert [frame[0] for _, frame in port.writes] == ([50, 9] if written else [50])
+
+
+def test_tcp2rtu_broadcast_kept_after_close() -> None:
+    """A broadcast is already answered: it is written even if its client closed the connection since."""
+    pytest.importorskip('serial')
+    port = TimedSerial()
+    with broadcast_gateway(port, broadcast_delay=0.4) as tcp_port:
+        with ModbusClient(host='127.0.0.1', port=tcp_port, unit_id=0, timeout=3.0) as c:
+            assert c.write_single_register(0, 0) and c.write_single_register(1, 1)
+        wait_writes(port, 2)
+    assert [frame[3] for _, frame in port.writes] == [0, 1]
+
+
 def test_tcp2rtu_broadcast_flood() -> None:
     """A flood of broadcasts: the bus gets at most one per broadcast_delay, only the buffer waits after it."""
     pytest.importorskip('serial')
@@ -995,12 +1074,17 @@ def test_tcp2rtu_broadcast_delay_checks() -> None:
         with pytest.raises(argparse.ArgumentTypeError):
             tcp_to_rtu_gw.broadcast_delay(text)
     for kwargs in ({'broadcast_buffer': 0}, {'broadcast_buffer': 9}, {'broadcast_buffer': 2.0},
-                   {'broadcast_max_age': 0}, {'broadcast_max_age': 61}, {'broadcast_max_age': float('nan')}):
+                   {'broadcast_max_age': 0}, {'broadcast_max_age': 61}, {'broadcast_max_age': float('nan')},
+                   {'write_max_age': 0}, {'write_max_age': 3601}, {'write_max_age': float('nan')},
+                   {'write_max_age': True}):
         with pytest.raises(ValueError):
             tcp_to_rtu_gw.TcpToRtuWorker(SilentSerial(), **kwargs)  # type: ignore[arg-type]
     assert tcp_to_rtu_gw.broadcast_buffer('8') == 8 and tcp_to_rtu_gw.broadcast_max_age('0.5') == 0.5
+    assert tcp_to_rtu_gw.write_max_age('3600') == 3600.0
     for func, text in ((tcp_to_rtu_gw.broadcast_buffer, '0'), (tcp_to_rtu_gw.broadcast_buffer, '1.5'),
-                       (tcp_to_rtu_gw.broadcast_max_age, '0'), (tcp_to_rtu_gw.broadcast_max_age, 'nan')):
+                       (tcp_to_rtu_gw.broadcast_max_age, '0'), (tcp_to_rtu_gw.broadcast_max_age, 'nan'),
+                       (tcp_to_rtu_gw.write_max_age, '0'), (tcp_to_rtu_gw.write_max_age, 'nan'),
+                       (tcp_to_rtu_gw.write_max_age, 'x')):
         with pytest.raises(argparse.ArgumentTypeError):
             func(text)
 

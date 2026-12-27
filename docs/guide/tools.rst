@@ -128,6 +128,25 @@ wired on the serial line can talk to the Modbus/TCP server through it. A functio
 from the gateway and never reaches the server; a frame with an invalid function code is ignored; a broadcast (with
 ``--allow-broadcast``) is only relayed for a write function of the list.
 
+Old writes in mbtcp-tcp2rtu
+---------------------------
+
+A request can wait for its turn on the serial line, behind slaves that time out. So that a write is never executed long
+after its client gave up, the gateway checks each request just before it is written on the line:
+
+- its client has closed the TCP connection (a pyModbusTCP client does it after a timeout): the request is dropped.
+- ``--write-max-age S`` (default 10 s, up to 3600): a write that waited longer gets exception 0x0A (gateway path
+  unavailable), the slave never received it. Set it close to the timeout of the clients, for the ones that give up
+  without closing their connection. With a long serial timeout (``-t``), a write behind a request to a silent slave can
+  need a longer value.
+
+The reads have no max age, and a broadcast has its own (``--broadcast-max-age``, see below). A request already on the
+line can't be cancelled: after a timeout, read the value back to know if the write was executed.
+
+.. code-block:: bash
+
+    mbtcp-tcp2rtu -t 0.5 --write-max-age 3 /dev/ttyUSB0
+
 Broadcast through mbtcp-tcp2rtu
 -------------------------------
 

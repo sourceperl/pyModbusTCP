@@ -158,6 +158,11 @@ Revision history for pyModbusTCP
       if the server is a gateway to another serial line, without this check (security, breaking).
     - server: the invalid results of a mapped range (MemoryStore.map()) are logged with a rate limit, like the other
       errors of user code: a client that reads this range in a loop could fill the disk (security).
+    - mbtcp-tcp2rtu: a write could be executed on the serial line long after its client gave up (up to 16 requests wait
+      for the line). A request whose client closed the connection is now dropped, and a write that waited more than
+      --write-max-age (new, default 10 s) gets the exception 0x0A, never written (security, breaking).
+    - server: Request.client_connected(), for a handler that makes a request wait: False once the client has closed the
+      connection.
     - mbtcp-rtu2tcp: the exceptions of the Modbus/TCP server and its answers not received in time are logged in debug
       mode only (-d), a server not reachable with a rate limit: each failed request was a warning (security).
     - mbtcp-server --log-changes never loses a change: a write is answered once logged (the changes could be dropped if
