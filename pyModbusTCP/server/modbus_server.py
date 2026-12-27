@@ -82,10 +82,10 @@ class ModbusServer:
 
         The arguments after no_block are keyword-only (like ``ModbusServer('0.0.0.0', 5020, read_only=True)``).
 
-        The access control and limit settings (allowed_hosts, read_only, max_connections, max_connections_per_host,
-        ipv6_host_prefix, request_timeout and idle_timeout) are also properties: a new value is checked like in the
-        constructor and applies at once to a running server (see each property). host, port, ipv6 and dual_stack
-        apply at the next start().
+        The access control and limit settings (allowed_hosts, read_only, max_connections, evict_idle,
+        max_connections_per_host, ipv6_host_prefix, request_timeout and idle_timeout) are also properties: a new value
+        is checked like in the constructor and applies at once to a running server (see each property). host, port, ipv6
+        and dual_stack apply at the next start().
 
         :param host: hostname or IPv4/IPv6 address to listen on (default is 'localhost'), '0.0.0.0' for every IPv4
             interface, '::' with ipv6=True for every IPv6 interface (and the IPv4 ones too with dual_stack=True); an

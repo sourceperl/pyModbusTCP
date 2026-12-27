@@ -193,13 +193,13 @@ reads them.
 - ``subscribe(..., app_writes=True)`` also notifies the writes of the application (``event.ctx`` is then ``None``).
 - By default, the listener runs in the thread of the client session: the response waits for it, keep it short. The
   sessions of several clients run at once: so can the listener, and two events can come in another order than their
-  requests (the listener of the first one may run after the one of the second). A listener that keeps a state (like
-  the last value of each register) must be thread-safe, and should rather be threaded. With
-  ``subscribe(..., threaded=True)``, it runs in a thread of the store, one event at a time, in the order of the
-  commits, and never delays the clients. The
-  events wait in a bounded queue (``MemoryStore.notify_queue_size``, 10000 events, and
-  ``MemoryStore.notify_queue_values``, 200000 values written for all of them, about 15 MB at most): if the listener can't keep up,
-  the events that don't fit are dropped, with a warning in the log (at most one per 10 s, with the count).
+  requests (the listener of the first one may run after the one of the second). A listener that keeps a state (like the
+  last value of each register) must be thread-safe, and should rather be threaded. With
+  ``subscribe(..., threaded=True)``, it runs in a thread of the store, one event at a time, in the order of the commits,
+  and never delays the clients. The events wait in a bounded queue (``MemoryStore.notify_queue_size``, 10000 events, and
+  ``MemoryStore.notify_queue_values``, 200000 values written for all of them, about 15 MB at most): if the listener
+  can't keep up, the events that don't fit are dropped, with a warning in the log (at most one per 10 s, with the
+  count).
 - The listener runs without the lock: it can use the store (like writing an acknowledge). The value it writes is not in
   the response of the request that triggered it.
 - An exception raised by a listener is logged (with its traceback, one message per 10 s at most with the number of
@@ -471,8 +471,8 @@ client at all: the server then refuses every connection, and logs a warning at s
 configuration is often a mistake).
 
 The arguments after ``no_block`` are keyword-only: ``ModbusServer('192.168.1.10', 502, read_only=True)``. A flag
-(``no_block``, ``ipv6``, ``read_only``, ``evict_idle``) is a ``bool`` only (``TypeError`` for ``1``, ``0`` or ``None``),
-like the flags of the client.
+(``no_block``, ``ipv6``, ``dual_stack``, ``read_only``, ``evict_idle``) is a ``bool`` only (``TypeError`` for ``1``,
+``0`` or ``None``), like the flags of the client.
 
 An IPv6 server (``ipv6=True``) only accepts IPv6 clients, on every system: on ``'::'``, it listens on every IPv6
 interface and never on the IPv4 ones (the option ``IPV6_V6ONLY`` of its socket is always set, never left to the system
@@ -501,12 +501,11 @@ addresses, no SLAAC, source address filtering on the switches). The clients of o
 clients behind a NAT: raise ``max_connections_per_host`` for them.
 
 These settings can also be changed later, even while the server runs: ``allowed_hosts``, ``read_only``,
-``max_connections``, ``evict_idle``, ``max_connections_per_host``, ``ipv6_host_prefix``, ``request_timeout`` and ``idle_timeout``
-are properties, a new value is checked like the constructor argument (``ValueError`` or ``TypeError``, nothing
-changed) and applies at once.
-A new ``allowed_hosts`` filters the next connections and closes the sessions of the clients it no longer allows; a
-lower ``max_connections`` only refuses (or evicts for) the next connections, the sessions over it are kept. ``allowed_hosts`` is a tuple: set a new value, never
-change it in place.
+``max_connections``, ``evict_idle``, ``max_connections_per_host``, ``ipv6_host_prefix``, ``request_timeout`` and
+``idle_timeout`` are properties, a new value is checked like the constructor argument (``ValueError`` or ``TypeError``,
+nothing changed) and applies at once. A new ``allowed_hosts`` filters the next connections and closes the sessions of
+the clients it no longer allows; a lower ``max_connections`` only refuses (or evicts for) the next connections, the
+sessions over it are kept. ``allowed_hosts`` is a tuple: set a new value, never change it in place.
 
 .. code-block:: python
 
@@ -536,10 +535,10 @@ To answer the "Read Device Identification" function (0x2B/0x0E), give a
 
 Every object of the device identification can be read by any client: don't publish more than needed.
 
-Without a ``device_id``, the server doesn't support this function: a read device identification gets the exception
-0x01 (illegal function), like the other MEI types of the function 0x2B. An unknown read device id code gets 0x03
-(illegal data value), an unknown object in an individual access (read device id code 4) gets 0x02 (illegal data
-address), a stream access (codes 1 to 3) from an unknown object restarts at object 0, as the spec requires. The stream levels are
+Without a ``device_id``, the server doesn't support this function: a read device identification gets the exception 0x01
+(illegal function), like the other MEI types of the function 0x2B. An unknown read device id code gets 0x03 (illegal
+data value), an unknown object in an individual access (read device id code 4) gets 0x02 (illegal data address), a
+stream access (codes 1 to 3) from an unknown object restarts at object 0, as the spec requires. The stream levels are
 cumulative, as in the spec: code 1 reads the basic objects (0x00 to 0x02), code 2 the basic and the regular ones (0x00
 to 0x7F), code 3 all of them (0x00 to 0xFF).
 

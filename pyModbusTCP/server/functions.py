@@ -86,6 +86,9 @@ class Request:
 
         :param fmt: struct format; its byte order prefix is used as is ('<' for little endian data...), a format
             without prefix is big endian (the byte order of Modbus), not the native order of struct
+        :param from_byte: index in the PDU of the first byte to decode (0: the function code; default: the start)
+        :param to_byte: index of the byte after the last one (default: the end of the PDU)
+        :returns: the values decoded
         :raises PDUDecodeError: if this part is too short (the client gets an "illegal data value" exception)
         """
         fmt = _with_byte_order(fmt)
@@ -101,6 +104,8 @@ class Request:
         :param fmt: struct format of the fields after the function code; its byte order prefix is used as is ('<'
             for little endian data...), a format without prefix is big endian (the byte order of Modbus), not the
             native order of struct
+        :param args: the values of these fields
+        :returns: the response PDU
         :raises DataFormatError: if a value doesn't fit its field (the client gets a "slave device failure")
         """
         fmt = _with_byte_order(fmt)

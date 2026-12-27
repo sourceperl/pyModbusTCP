@@ -9,7 +9,7 @@ from ..constants import MAX_PDU_SIZE
 
 
 class DeviceIdentification:
-    """ Container class for device identification objects (MEI type 0x0E) return by function 0x2B. """
+    """ Container class for device identification objects (MEI type 0x0E) returned by function 0x2B. """
 
     # max size of an object value: it must fit in a response PDU (7 bytes header + 2 bytes object id and length)
     MAX_OBJECT_SIZE = MAX_PDU_SIZE - 9

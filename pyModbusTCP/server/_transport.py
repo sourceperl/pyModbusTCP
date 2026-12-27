@@ -427,7 +427,7 @@ class ModbusRequestHandler(BaseRequestHandler):
             raise NetworkError('timeout on send, close session')
 
     def _check_and_update_timeout(self, deadline: float | None, timeout_msg: str) -> bool:
-        """Check the deadline (on a system call is only needed when it is near)"""
+        """Check the deadline (the system call that changes the socket timeout is only needed when it is near)."""
         sock_timeout_changed = False
         if deadline is not None:
             remaining = deadline - time.monotonic()

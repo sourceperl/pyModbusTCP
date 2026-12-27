@@ -50,7 +50,8 @@ version (with the release date) at the top of `CHANGES`:
 - `0.4.0a1`, `0.4.0a2`...: alpha releases (the interface may still change), then `0.4.0b1`... and `0.4.0rc1`...;
 - `0.4.0`: final release.
 
-pip never installs a pre-release (a, b, rc, dev) unless asked for (`pip install pyModbusTCP==0.4.0a1` or `--pre`).
+pip doesn't install a pre-release (a, b, rc, dev) unless asked for (`pip install pyModbusTCP==0.4.0a1` or `--pre`), or
+if the package has no final release yet (like `pyModbusTCP-cli` before 0.4.0).
 Set the `Development Status` classifier of both `pyproject.toml` (`3 - Alpha`, `4 - Beta`, `5 - Production/Stable`:
 checked by `tools/build_dist.sh`).
 

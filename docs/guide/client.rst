@@ -17,8 +17,8 @@ The settings can also be changed later with the properties of the same name (:at
 :attr:`~.ModbusClient.port`, :attr:`~.ModbusClient.unit_id`, :attr:`~.ModbusClient.timeout`...). Changing the host or
 the port closes the current connection.
 
-The arguments after ``auto_close`` (``connect_retries``, ``connect_retry_delay``, ``tcp_no_delay`` and
-``broadcast_interval``) are keyword-only: ``ModbusClient('192.168.1.10', connect_retries=3)``.
+The arguments after ``auto_close`` (``connect_retries``, ``connect_retry_delay``, ``tcp_no_delay``,
+``broadcast_interval`` and ``ip_version``) are keyword-only: ``ModbusClient('192.168.1.10', connect_retries=3)``.
 
 Invalid settings raise an exception at once (``ValueError`` for a bad value, ``TypeError`` for a bad type). A flag
 (``auto_open``, ``auto_close``, ``tcp_no_delay``, the ``broadcast`` argument of the write functions) is a ``bool``
@@ -108,11 +108,11 @@ a request fails on timeout.
 
 To retry a failed connection (a server that restarts, a link that comes back), set
 :attr:`~.ModbusClient.connect_retries`: after a failed connect, up to this number of new attempts are made, the first
-one after :attr:`~.ModbusClient.connect_retry_delay` seconds at most, the delay doubled at each next one (up to
-60 s). Each wait is a random value between half and all of this delay, so that many clients don't retry in sync. This applies to :meth:`~.ModbusClient.open` and to
-the connections opened by ``auto_open``. An unknown host name is not retried. Only the connection is retried, not a
-failed request (apart from the single new send above, for a request that never reached the server): a write sent
-twice could be executed twice, the application decides what to do on a request error.
+one after :attr:`~.ModbusClient.connect_retry_delay` seconds at most, the delay doubled at each next one (up to 60 s).
+Each wait is a random value between half and all of this delay, so that many clients don't retry in sync. This applies
+to :meth:`~.ModbusClient.open` and to the connections opened by ``auto_open``. An unknown host name is not retried. Only
+the connection is retried, not a failed request (apart from the single new send above, for a request that never reached
+the server): a write sent twice could be executed twice, the application decides what to do on a request error.
 
 .. code-block:: python
 

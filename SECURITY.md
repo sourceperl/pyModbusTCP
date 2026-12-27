@@ -53,9 +53,9 @@ supported.
 | `allowed_hosts` | `None` (every client) | Whitelist of IP addresses or networks (CIDR notation, IPv4 and IPv6). Other clients are disconnected at once, before any function handler (or fallback) is called. Refusals are logged (one message per 10 s at most). An empty list allows no client at all (a warning is logged at startup). An IPv4-mapped entry (`::ffff:192.168.1.10`) is converted to IPv4, the form of such a client for the server; a link-local entry (`fe80::/10`), or an entry with an interface (`%eth0`), is refused (see "Link-local IPv6 addresses"). |
 | `read_only` | `False` | The standard write functions (0x05, 0x06, 0x0F, 0x10, 0x15, 0x16 and 0x17) get an "illegal function" exception, whatever their handler. A fallback handler (like a gateway) only gets the read functions (0x01 to 0x04, 0x2B/0x0E): any other function may write. A function added or replaced by the application is not checked: if it writes data, it must test `server.read_only` (see the known limitations). For finer rules (some spaces, some clients), stack the `ReadOnly`, `AccessControl` or `Guard` wrappers on the data store. |
 
-These options are also properties of the server: a new value is checked like the constructor argument and
-applies at once to a running server. A new `allowed_hosts` filters the next connections and closes the active
-sessions of the clients it no longer allows.
+These options are also properties of the server: a new value is checked like the constructor argument. `allowed_hosts`
+and `read_only` apply at once to a running server, `host` at the next `start()`. A new `allowed_hosts` filters the next
+connections and closes the active sessions of the clients it no longer allows.
 
 `allowed_hosts` is a filter on the source IP address, **not an authentication**: on a shared network segment
 an attacker can spoof an allowed address (ARP spoofing for example). Use it as a second line of defense, on an
@@ -74,7 +74,8 @@ isolated network.
 | `MemoryStore.notify_queue_size` | `10000` | Max number of change events waiting for the threaded listeners (`subscribe(..., threaded=True)`): clients that write faster than a slow listener can't make the memory grow without limit. The events over it are dropped (logged, one message per 10 s at most). |
 | `MemoryStore.notify_queue_values` | `200000` | Max number of values written in these waiting events, all together (`ChangeEvent.size`): an event holds up to 1968 values (a write of coils), so the number of events alone doesn't bound the memory. The queue holds about 15 MB at most with the defaults. An event that doesn't fit is dropped, like above. |
 
-Each of these limits can be disabled with `None`: only do this on a trusted network.
+`max_connections`, `max_connections_per_host`, `idle_timeout` and `request_timeout` can be disabled with `None`: only
+do this on a trusted network.
 
 These limits make a denial of service harder, they don't prevent it:
 
@@ -127,13 +128,13 @@ The firewalls of Windows and macOS have no simple equivalent of `connlimit`: the
 ### TCP to RTU gateway (`mbtcp-tcp2rtu`)
 
 The serial line serves one request at a time, and a request to a slave that doesn't answer holds it for the whole
-timeout. The waiting requests are served in turn by client host (round robin, a host is an IPv4 address or a /64
-network for IPv6, see `--ipv6-host-prefix`): a request waits for at most one request of each other host, so a few hosts that flood the gateway
-can't take every turn of the line. A client host has at most 2 requests waiting for the serial line or in progress
-on it: its next ones get the exception 0x0A (gateway path unavailable) at once, like any request once 16 requests are
-waiting. The gateway also has the `-6/--ipv6`, `--max-connections`, `--no-evict-idle`, `--max-connections-per-host`,
-`--ipv6-host-prefix` and `--idle-timeout` options of the server.
-Requests refused by its filters are logged once, then once per 10 s at most, so a request flood can't flood the log.
+timeout. The waiting requests are served in turn by client host (round robin, a host is an IPv4 address or a /64 network
+for IPv6, see `--ipv6-host-prefix`): a request waits for at most one request of each other host, so a few hosts that
+flood the gateway can't take every turn of the line. A client host has at most 2 requests waiting for the serial line or
+in progress on it: its next ones get the exception 0x0A (gateway path unavailable) at once, like any request once 16
+requests are waiting. The gateway also has the `-6/--ipv6`, `--max-connections`, `--no-evict-idle`,
+`--max-connections-per-host`, `--ipv6-host-prefix` and `--idle-timeout` options of the server. Requests refused by its
+filters are logged once, then once per 10 s at most, so a request flood can't flood the log.
 
 An RTU frame has no transaction id: the gateway checks that the answer of a slave matches its request (slave
 address, function code, size of the data read, echo of a write) and ignores any other frame until the timeout: a
@@ -264,11 +265,11 @@ the connections of the previous one are fully closed by the system.
   bytes after its fields: it's never executed (it is not the request of the client: a bug, a frame cut or merged by
   a gateway; and a gateway that relays it to a serial line would write these bytes in the same RTU frame). A handler
   of the application (or the fallback) gets the whole PDU: it checks its size itself (see the server guide).
-- A transaction holds the lock of the whole data store: a mapped function or a check of the application that blocks
-  (a device that doesn't answer) makes every request of every client wait. Keep them fast (see the server guide):
-  a transaction that holds the lock 1 s or more is logged (`MemoryStore.slow_transaction`), and
-  `MemoryStore.lock_timeout` (0.5 s by default, `None` for no limit) answers exception 0x06 (slave device busy) to a request that
-  can't get the lock in time.
+- A transaction holds the lock of the whole data store: a mapped function or a check of the application that blocks (a
+  device that doesn't answer) makes every request of every client wait. Keep them fast (see the server guide): a
+  transaction that holds the lock 1 s or more is logged (`MemoryStore.slow_transaction`), and `MemoryStore.lock_timeout`
+  (0.5 s by default, `None` for no limit) answers exception 0x06 (slave device busy) to a request that can't get the
+  lock in time.
 - An unexpected exception raised by user code (function handler, fallback, store wrapper, mapped range) is
   logged and answered with a "slave device failure" exception, the session is kept. Every value written by the
   request is restored (the request runs in a transaction of the data store). An exception raised by a change

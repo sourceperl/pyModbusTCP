@@ -137,11 +137,11 @@ the normal response of the function (the echo of the request for 0x05, 0x06, 0x1
 quantity for 0x0F and 0x10): a client never waits for a timeout. The bus then stays silent for
 ``--broadcast-delay`` seconds (default 0.1), so that the slaves execute the request before the next frame.
 
-A broadcast of another function (a read), or of a function out of ``--functions`` (like 0x15, not in the default
-list), is refused with exception 0x01, and a broadcast is never relayed with ``--read-only``. The response only means "queued for the bus": no slave confirms a broadcast.
-An invalid broadcast (a coil value other than 0x0000 or 0xFF00, a quantity of 0x0F or 0x10 out of range or that
-doesn't match its byte count, a range of addresses beyond 65535...) gets the exception that a slave would answer
-(0x03, or 0x02 for the range), and is never written on the bus.
+A broadcast of another function (a read), or of a function out of ``--functions`` (like 0x15, not in the default list),
+is refused with exception 0x01, and a broadcast is never relayed with ``--read-only``. The response only means "queued
+for the bus": no slave confirms a broadcast. An invalid broadcast (a coil value other than 0x0000 or 0xFF00, a quantity
+of 0x0F or 0x10 out of range or that doesn't match its byte count, a range of addresses beyond 65535...) gets the
+exception that a slave would answer (0x03, or 0x02 for the range), and is never written on the bus.
 
 The response comes as soon as the broadcast is in the queue of the bus, in turn with the other requests of its client
 host (a request after a broadcast is never written before it). A few broadcasts can wait for the bus:
@@ -169,12 +169,12 @@ the end of the request. The serial format is set by ``-b``/``--baudrate`` (defau
 ``--stopbits`` (1), with 8 data bits; ``-e`` is the silence that ends a frame (default: 3.5 chars of the baud rate, at
 least 0.020 s), and the RS-485 options are the ones of the gateways.
 
-A frame of another slave, or that is not the response of the request (a late response, another master on the line),
-is ignored until the timeout; a frame with a bad CRC fails the request ("bad CRC on receive frame"). An adapter that
+A frame of another slave, or that is not the response of the request (a late response, another master on the line), is
+ignored until the timeout; a frame with a bad CRC fails the request ("bad CRC on receive frame"). An adapter that
 returns each frame sent (the local echo of some RS-485 adapters) needs ``--echo``: the echo is then skipped before the
-response. Without ``--echo`` (the default), there is no echo: it is never detected, since the response of
-``write-coil`` and ``write-register`` is a copy of the request. ``-H``, ``-p``, ``-4`` and ``-6`` are refused with ``--serial``, the serial options
-without it. A broadcast (address 0) is not available: use ``mbtcp-tcp2rtu --allow-broadcast``.
+response. Without ``--echo`` (the default), there is no echo: it is never detected, since the response of ``write-coil``
+and ``write-register`` is a copy of the request. ``-H``, ``-p``, ``-4`` and ``-6`` are refused with ``--serial``, the
+serial options without it. A broadcast (address 0) is not available: use ``mbtcp-tcp2rtu --allow-broadcast``.
 
 Find the settings of a slave with mbtcp-rtu-scan
 ------------------------------------------------
@@ -183,8 +183,8 @@ For a slave whose settings are unknown, ``mbtcp-rtu-scan`` is a Modbus/RTU maste
 register 0, ``-F`` for coils, discrete inputs or input registers) with each baud rate and serial format, to each slave
 address in ascending order (1 to 247). Any valid answer gives the settings, an exception included (a slave without
 holding register 0 answers "illegal data address"); the tool prints them with the ``mbtcp-tcp2rtu`` and
-``mbtcp-client --serial`` commands that use them. The slaves of a bus share the serial settings: ``--all`` then reads every address with these settings, to list
-the other slaves.
+``mbtcp-client --serial`` commands that use them. The slaves of a bus share the serial settings: ``--all`` then reads
+every address with these settings, to list the other slaves.
 
 The order of the tries, from the most common to the least common:
 

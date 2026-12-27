@@ -343,13 +343,13 @@ class ClientTransportMixin:
         :param pdu: modbus frame PDU (a write function)
         :type pdu: bytes
         """
-        # for auto_open mode, check TCP and open on need
         # never faster than broadcast_interval: a serial line can't take broadcasts faster than its slaves execute them
         # (perf_counter(): monotonic too, but precise on every OS, monotonic() has a 15.6 ms step on Windows before
         # Python 3.13, a gap could be that much shorter)
         wait = self._last_broadcast + self._broadcast_interval - time.perf_counter()
         if wait > 0:
             time.sleep(wait)
+        # for auto_open mode, check TCP and open on need
         if self.auto_open:
             self._open_for_request()
         tx_frame = self._add_mbap(pdu, unit_id=0)

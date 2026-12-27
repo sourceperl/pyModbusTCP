@@ -60,7 +60,7 @@ html_show_sourcelink = False
 latex_documents = [(root_doc, 'pyModbusTCP.tex', 'pyModbusTCP Documentation', author, 'manual')]
 man_pages = [(root_doc, 'pymodbustcp', 'pyModbusTCP Documentation', [author], 1)]
 texinfo_documents = [(root_doc, 'pyModbusTCP', 'pyModbusTCP Documentation', author, 'pyModbusTCP',
-                      'A simple Modbus/TCP library for Python.', 'Miscellaneous')]
+                      'A simple Modbus/TCP client and server library for Python.', 'Miscellaneous')]
 epub_show_urls = 'no'
 
 

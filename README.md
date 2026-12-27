@@ -42,7 +42,8 @@ pip install pyModbusTCP==0.3.1
 ```
 
 Pre-release (alpha) of the next version 0.4.0, to test it before the final release: the command line tools, their
-options and their output may still change. pip never installs a pre-release by default, ask for it explicitly:
+options and their output may still change. pip installs the latest final release by default, ask for a pre-release
+explicitly:
 
 ```bash
 # a specific pre-release
@@ -115,7 +116,7 @@ with ModbusClient(host='localhost', port=502) as c:
 ```python
 from pyModbusTCP.server import ModbusServer
 
-# listen on localhost only (the default host), port 502 needs root privileges on Unix systems: use another one
+# listen on localhost only (the default host), port 502 needs a privilege on Unix systems: use another one
 server = ModbusServer(host='localhost', port=5020, no_block=True)
 server.start()
 
