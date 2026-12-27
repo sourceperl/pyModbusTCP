@@ -47,7 +47,6 @@ from ._common import (
     check_listen_args,
     idle_timeout,
     ip_or_network,
-    is_permission_error,
     listen_port,
     positive_int,
     setup_logging,
@@ -169,7 +168,7 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def serve(server: ModbusServer, args: argparse.Namespace) -> int:
+def serve(server: ModbusServer) -> int:
     """Run the server until Ctrl-C or SIGTERM, return the exit status.
 
     SIGTERM (systemd, docker stop, kill...) stops the server cleanly, like Ctrl-C, like for the gateways: its previous
@@ -182,8 +181,6 @@ def serve(server: ModbusServer, args: argparse.Namespace) -> int:
         except ModbusServer.NetworkError as e:
             # the message gives the address, the reason and the way out (see listen_error_text())
             logger.critical('%s', e)
-            if is_permission_error(e) and 0 < args.port < 1024:
-                logger.critical('Port %d is privileged: %s', args.port, PORT_502_HELP)
             return 2
         except KeyboardInterrupt:
             logger.info('Interrupted, shutting down')
@@ -214,7 +211,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.read_only:
         logger.info('Read-only mode: write requests are refused')
     try:
-        return serve(server, args)
+        return serve(server)
     finally:
         if change_logger:
             change_logger.join()

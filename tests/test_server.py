@@ -92,6 +92,10 @@ class TestModbusServer(unittest.TestCase):
         with self.assertRaises(TypeError), warnings.catch_warnings():
             warnings.simplefilter('ignore', DeprecationWarning)
             DeviceIdentification(objects_by_id={0x80: b'new'}, objects_id={0x80: b'old'})
+        # not a dict: refused (ignored without a word before)
+        bad_objects: Any = [(0x80, b'x')]
+        with self.assertRaises(TypeError):
+            DeviceIdentification(objects_by_id=bad_objects)
 
     def test_pdu_is_valid(self) -> None:
         """PDU min length is 2 bytes (function code + at least one data/except byte)."""

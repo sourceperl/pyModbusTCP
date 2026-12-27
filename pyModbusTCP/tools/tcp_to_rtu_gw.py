@@ -228,7 +228,6 @@ from ._common import (
     function_filter,
     idle_timeout,
     ip_or_network,
-    is_permission_error,
     positive_float,
     positive_int,
     setup_logging,
@@ -992,8 +991,6 @@ def main(argv: list[str] | None = None) -> int:
     except ModbusServer.Error as e:
         # a failed listen: the address, the reason and the way out (see listen_error_text())
         logger.critical('Modbus server error: %s', e)
-        if is_permission_error(e) and args.port < 1024:
-            logger.critical('Port %d is privileged: %s', args.port, PORT_502_HELP)
         return 2
     except ValueError as e:
         # invalid parameter value (like a baudrate or a RS-485 mode refused by the serial port)

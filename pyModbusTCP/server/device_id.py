@@ -59,7 +59,9 @@ class DeviceIdentification:
                           DeprecationWarning, stacklevel=2)
             objects_by_id = objects_id
         # process objects_by_id dict (populate no name objects)
-        if isinstance(objects_by_id, dict):
+        if objects_by_id is not None:
+            if not isinstance(objects_by_id, dict):
+                raise TypeError('objects_by_id must be a dict')
             for key, value in objects_by_id.items():
                 self[key] = value
 

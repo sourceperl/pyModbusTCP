@@ -134,6 +134,9 @@ Revision history for pyModbusTCP
 
     Since 0.4.0a4 (for the testers of the pre-releases, details above):
 
+    - DeviceIdentification: objects_by_id that is not a dict raises TypeError (it was ignored).
+    - mbtcp-server, mbtcp-tcp2rtu: one message, not two, for a listen refused on port 502.
+    - mbtcp-rtu-scan: the name of every exception code (some were shown as "other").
     - examples/server_multi_unit.py: the position feedback of the valve could stay different from its command, with
       several clients that write it at once.
     - server: an exception of more than 2 bytes returned by a function handler is no longer sent (the client refused it

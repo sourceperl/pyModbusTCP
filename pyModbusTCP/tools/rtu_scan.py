@@ -61,6 +61,7 @@ import subprocess
 import sys
 from dataclasses import dataclass, field
 
+from ..constants import EXP_TXT
 from ._common import (
     MAX_SLAVE_ADDRESS,
     SERIAL_MISSING_MSG,
@@ -104,8 +105,6 @@ PYSERIAL_PARITY = {'N': PARITY_NONE, 'E': PARITY_EVEN, 'O': PARITY_ODD}
 FUNCTIONS = {1: 'coil', 2: 'discrete input', 3: 'holding register', 4: 'input register'}
 DEFAULT_FUNCTION = 3
 DEFAULT_TIMEOUT = 0.6
-EXCEPTIONS = {1: 'illegal function', 2: 'illegal data address', 3: 'illegal data value', 4: 'slave device failure',
-              6: 'slave device busy'}
 # the longest answer of the requests (1 register): address, function, byte count, 2 bytes, CRC
 MAX_ANSWER = 7
 # max number of hints printed when no slave is found
@@ -202,7 +201,7 @@ class Answer:
         """Like "holding register 0 = 1234" or "exception 0x02 (illegal data address)"."""
         if self.frame[1] & 0x80:
             code = self.frame[2]
-            return f'exception {code:#04x} ({EXCEPTIONS.get(code, "other")})'
+            return f'exception {code:#04x} ({EXP_TXT.get(code, "unknown")})'
         function = self.frame[1]
         # a bit (coil, discrete input): the low bit of the first data byte; a register: 2 bytes, big endian
         value = self.frame[3] & 1 if function in (1, 2) else struct.unpack('>H', self.frame[3:5])[0]

@@ -1,7 +1,6 @@
 """Helpers shared by the command line tools."""
 
 import argparse
-import errno
 import ipaddress
 import logging
 import signal
@@ -431,16 +430,6 @@ def stop_on_sigterm(stop: Callable[[], None], log: logging.Logger) -> Generator[
     finally:
         # None: a handler not set from Python, it can't be restored (keep the default action)
         signal.signal(signal.SIGTERM, signal.SIG_DFL if previous is None else previous)
-
-
-def is_permission_error(exc: BaseException) -> bool:
-    """Return True if exc (or its cause) is an "access denied" error, like a bind on a privileged port."""
-    current: BaseException | None = exc
-    while current is not None:
-        if isinstance(current, PermissionError) or getattr(current, 'errno', None) == errno.EACCES:
-            return True
-        current = current.__cause__
-    return False
 
 
 # --- the functions relayed by the gateways ---

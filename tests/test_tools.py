@@ -25,7 +25,7 @@ from pyModbusTCP.constants import VERSION
 from pyModbusTCP.server import DeviceIdentification, MemoryStore, ModbusServer, Space
 from pyModbusTCP.tools import _entry
 from pyModbusTCP.tools import client as cli_tool
-from pyModbusTCP.tools._common import FunctionFilter, is_permission_error, setup_logging
+from pyModbusTCP.tools._common import FunctionFilter, setup_logging
 from pyModbusTCP.utils import crc16
 
 
@@ -470,7 +470,6 @@ def test_server_serve_sigterm_handler() -> None:
     """serve() sets its SIGTERM handler like the gateways (stop_on_sigterm): restored on return, and none outside
     the main thread (signal.signal() raised ValueError there, the server never started)."""
     from pyModbusTCP.tools import server as server_tool
-    args = server_tool.build_parser().parse_args([])
     previous = signal.getsignal(signal.SIGTERM)
 
     def stop_when_running(srv: ModbusServer) -> None:
@@ -481,7 +480,7 @@ def test_server_serve_sigterm_handler() -> None:
 
     def run(srv: ModbusServer) -> int:
         threading.Thread(target=stop_when_running, args=(srv,), daemon=True).start()
-        return server_tool.serve(srv, args)
+        return server_tool.serve(srv)
 
     # in the main thread: the handler of serve() while it runs, the previous one after
     assert run(ModbusServer('127.0.0.1', 0)) == 0
@@ -548,12 +547,24 @@ def test_server_legacy_ipv4_host() -> None:
     assert 'standard form' in proc.stderr
 
 
-def test_permission_error_detection() -> None:
-    try:
-        raise ModbusServer.NetworkError('bind') from PermissionError(13, 'Permission denied')
-    except ModbusServer.NetworkError as e:
-        assert is_permission_error(e)
-    assert not is_permission_error(ModbusServer.NetworkError('address already in use'))
+def test_server_privileged_port_one_message(caplog: pytest.LogCaptureFixture) -> None:
+    """A refused bind on a privileged port: one message, with the reason and the way out."""
+    from pyModbusTCP.tools import server as server_tool
+    with (mock.patch.object(ModbusServer.CustomThreadingTCPServer, 'server_bind',
+                            side_effect=PermissionError(13, 'Permission denied')),
+          caplog.at_level(logging.INFO, logger='mbtcp-server')):
+        assert server_tool.serve(ModbusServer(port=502)) == 2
+    messages = [r.getMessage() for r in caplog.records if r.name == 'mbtcp-server']
+    assert len(messages) == 1
+    assert 'port 502: Permission denied' in messages[0] and 'CAP_NET_BIND_SERVICE' in messages[0]
+
+
+def test_rtu_scan_exception_names() -> None:
+    """Every exception code has its name, unknown for a code out of the specification."""
+    pytest.importorskip('serial')
+    from pyModbusTCP.tools.rtu_scan import Answer
+    for code, name in ((0x02, 'illegal data address'), (0x0A, 'gateway path unavailable'), (0x55, 'unknown')):
+        assert Answer(1, rtu_frame(1, bytes([0x83, code])), valid=True).describe() == f'exception {code:#04x} ({name})'
 
 
 # --- mbtcp-tcp2rtu ---
