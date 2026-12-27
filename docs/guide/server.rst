@@ -31,6 +31,10 @@ a free port. It raises :class:`~pyModbusTCP.server.errors.NetworkError` if the s
 use, bad address...). :attr:`~.ModbusServer.is_running` tells if the server runs, :attr:`~.ModbusServer.active_sessions`
 lists the connected clients.
 
+:meth:`~.ModbusServer.stop` waits for the end of the requests being processed: once it returns, no client writes in the
+data store anymore (to save it, for example). It waits 2 s at most: a slower function handler can still write later, a
+warning is logged.
+
 .. note::
 
     Port 502, the standard Modbus/TCP port, is a privileged port on Unix systems. Don't run the server as root to

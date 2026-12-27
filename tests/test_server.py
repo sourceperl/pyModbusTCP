@@ -319,6 +319,64 @@ class _LiveServerTestCase(unittest.TestCase):
             return b''
 
 
+class TestStopDuringRequest(_LiveServerTestCase):
+    """stop() waits for the end of the requests being processed: nothing is written in the store after it."""
+
+    def _slow_write(self, server: ModbusServer) -> tuple[threading.Event, threading.Event]:
+        """Send a request that writes coil 0 once the second event is set (the first one: the request is processed)."""
+        started, release = threading.Event(), threading.Event()
+        self.addCleanup(release.set)
+
+        def slow_write(req: Request) -> bytes:
+            started.set()
+            release.wait(10)
+            with req.transaction() as tx:
+                tx.write(Space.COILS, 0, [True])
+            return req.reply('B', 0)
+
+        server.function(0x41)(slow_write)
+        self._connect().sendall(b'\x00\x01\x00\x00\x00\x02\x01\x41')
+        self.assertTrue(started.wait(5))
+        return started, release
+
+    def test_waits_for_the_request(self) -> None:
+        store = MemoryStore()
+        server = self._start_server(store=store)
+        _, release = self._slow_write(server)
+        timer = threading.Timer(0.3, release.set)
+        timer.start()
+        self.addCleanup(timer.join)
+        with self.assertNoLogs('pyModbusTCP.server', level='WARNING'):
+            server.stop()
+        self.assertEqual(store.app.coils.read(0), [True])
+
+    def test_never_blocked_by_a_slow_handler(self) -> None:
+        server = self._start_server()
+        self._slow_write(server)
+        with (mock.patch.object(server, '_STOP_TIMEOUT', 0.2),
+              self.assertLogs('pyModbusTCP.server', level='WARNING') as logs):
+            start = time.monotonic()
+            server.stop()
+        self.assertLess(time.monotonic() - start, 2.0)
+        self.assertIn('1 request(s) still processed', logs.records[0].getMessage())
+        self.assertFalse(server.is_running)
+
+    def test_no_new_request(self) -> None:
+        """A request received just before the end, not processed yet, is dropped."""
+        server = self._start_server()
+        tcp_server = server._tcp_server
+        assert tcp_server is not None
+        client = self._connect()
+        client.sendall(self.REQ_FRAME)
+        self.assertTrue(client.recv(self.RESP_LEN))
+        (sock, _), = tcp_server.active_sessions()
+        self.assertTrue(tcp_server.request_started(sock))
+        tcp_server.request_ended(sock)
+        with mock.patch.object(tcp_server, 'shutdown_sessions'):
+            self.assertEqual(tcp_server.close_sessions(0.0), 0)
+        self.assertFalse(tcp_server.request_started(sock))
+
+
 class TestModbusServerLimits(_LiveServerTestCase):
     """Tests of request_timeout, idle_timeout, max_connections and allowed_hosts."""
 

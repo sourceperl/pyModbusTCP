@@ -47,6 +47,8 @@ class ModbusServer:
 
     # interval (in s) at which the main server loop checks for a stop request: this is the max latency of stop()
     _SERVE_POLL_INTERVAL: float = 0.05
+    # max time (in s) that stop() waits for the end of the requests being processed
+    _STOP_TIMEOUT: float = 2.0
 
     # historical nested names (ModbusServer.Error, ModbusServer.SessionData...): the classes live in submodules
     Error: TypeAlias = errors.Error
@@ -620,7 +622,12 @@ class ModbusServer:
             srv_thread.join(timeout=timeout)
 
     def stop(self) -> None:
-        """Stop the server."""
+        """Stop the server.
+
+        The requests being processed end first: once stop() returns, no client writes in the data store anymore. A
+        request that takes more than 2 s (a slow function handler, or one that calls stop() itself) is not waited for:
+        a warning is logged, and it can still write after stop().
+        """
         with self._start_stop_lock:
             # send a shutdown request to TCP server (tell the serve_forever() loop to stop and wait until it does)
             tcp_server = self._tcp_server
@@ -638,9 +645,11 @@ class ModbusServer:
         try:
             tcp_server.serve_forever(poll_interval=self._SERVE_POLL_INTERVAL)
         finally:
-            # actively shutdown every session instead of waiting for them to notice the flag
-            tcp_server.shutdown_sessions()
             tcp_server.server_close()
+            # actively shutdown every session, then wait for the requests being processed (they write in the store)
+            busy = tcp_server.close_sessions(self._STOP_TIMEOUT)
+            if busy:
+                logger.warning('Server stopped with %d request(s) still processed after %g s', busy, self._STOP_TIMEOUT)
             # the events counted by the rate limited logs, not logged yet (refused connections, handler errors)
             flush_log_throttles(tcp_server)
             self._handler_error_log.flush()

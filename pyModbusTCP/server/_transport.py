@@ -142,6 +142,8 @@ class CustomThreadingTCPServer(ThreadingTCPServer):
         # IPv6 clients are counted by network of this prefix length (see host_key())
         self._ipv6_host_prefix = HOST_IPV6_PREFIX
         self._sessions_lock = Lock()
+        # True once the server stops (see close_sessions()): no other request is processed
+        self._closing = False
         # refused connections: the first one is logged at once, then one message per 10 s at most (a connection
         # flood must not flood the log)
         self._denied_log = LogThrottle(logger)
@@ -191,6 +193,23 @@ class CustomThreadingTCPServer(ThreadingTCPServer):
                 # already closed or disconnected by the peer: nothing more to do
                 logger.debug('Session shutdown for %r: %r', client_address, e)
         return len(sessions)
+
+    def close_sessions(self, timeout: float) -> int:
+        """End of the server: shut down every session, and wait for the end of the requests being processed.
+
+        :param timeout: max time to wait (in s)
+        :return: number of requests still processed after this time (0: nothing writes in the data store anymore)
+        """
+        with self._sessions_lock:
+            self._closing = True
+        self.shutdown_sessions()
+        deadline = time.monotonic() + timeout
+        while True:
+            with self._sessions_lock:
+                busy = sum(1 for activity in self._session_activity.values() if activity[2])
+            if not busy or time.monotonic() >= deadline:
+                return busy
+            time.sleep(0.005)
 
     def shutdown_disallowed_sessions(self) -> int:
         """Call shutdown() on the sessions of the clients that the whitelist no longer allows (after a change of it).
@@ -275,12 +294,13 @@ class CustomThreadingTCPServer(ThreadingTCPServer):
     def request_started(self, request: Any) -> bool:
         """A session has received a whole request: it's processed and answered, the session can't be evicted.
 
-        :returns: False if the session was evicted meanwhile (between the end of the receive and this call): its slot
-            is given to a new client, the request must not be processed (its response could never be sent)
+        :returns: False if the session was evicted meanwhile (between the end of the receive and this call), its slot
+            is given to a new client, or if the server stops: the request must not be processed (its response could
+            never be sent)
         """
         with self._sessions_lock:
             activity = self._session_activity.get(request)
-            if activity is None:
+            if activity is None or self._closing:
                 return False
             activity[1] = time.monotonic()
             activity[2] = True
@@ -508,7 +528,7 @@ class ModbusRequestHandler(BaseRequestHandler):
                 # a whole request: the session is busy (never evicted) until its response is sent; a session evicted
                 # just before (its socket is shut down) never processes it: a write executed without a response
                 if not server.request_started(self.request):
-                    raise NetworkError('session evicted for a new client, request not processed')
+                    raise NetworkError('session evicted for a new client or server stopped, request not processed')
                 try:
                     # update response MBAP fields with request data
                     session_data.set_response_mbap()
