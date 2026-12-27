@@ -662,7 +662,7 @@ MIN_RESPONSE_PDU_SIZE = 2
 
 def _checked_response(response: object, func_code: int) -> bytes:
     """The response PDU of a handler: bytes of 2 to MAX_PDU_SIZE (253) bytes, the function code of the request first
-    (or this code with the exception flag, 0x80).
+    (or this code with the exception flag, 0x80, then the exception code and nothing else).
 
     A response that a client would refuse (like req.reply() without field: the function code alone) is never sent.
 
@@ -676,4 +676,7 @@ def _checked_response(response: object, func_code: int) -> bytes:
     if response[0] & 0x7F != func_code:
         raise DataFormatError(f'the handler returned a PDU of function 0x{response[0]:02X} for a request of function '
                               f'0x{func_code:02X}')
+    if response[0] & 0x80 and len(response) != 2:
+        raise DataFormatError(f'the handler returned an exception PDU of {len(response)} bytes (2 expected: the '
+                              'function code + 0x80, then the exception code)')
     return bytes(response)

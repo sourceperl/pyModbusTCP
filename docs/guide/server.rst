@@ -385,8 +385,9 @@ exception:
   little endian data of a private function...). Without prefix, a format is big endian, the byte order of Modbus
   (not the native order of :mod:`struct`). The function code of ``reply()`` is a single byte, before the fields.
 - The response of a handler has 2 to 253 bytes and starts with the function code of the request (or this code + 0x80,
-  an exception): a response with the function code alone (``req.reply()`` without field), or the one of another
-  function, would be refused by the client. It is never sent, the client gets a "slave device failure" instead.
+  an exception of exactly 2 bytes): a response with the function code alone (``req.reply()`` without field), a longer
+  exception, or the response of another function, would be refused by the client. It is never sent, the client gets a
+  "slave device failure" instead.
 - The standard functions refuse a request that is not exactly the size of its fields (a missing byte, or a byte
   after them): "illegal data value", nothing is executed. A handler of the application gets the whole PDU:
   ``req.unpack()`` decodes a part of it and ignores the bytes after this part, so a handler checks the size itself

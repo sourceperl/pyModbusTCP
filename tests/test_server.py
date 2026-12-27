@@ -1894,10 +1894,12 @@ def test_response_pdu_refused() -> None:
     server.function(0x44)(lambda req: req.reply('>B', 1))
     # an exception response built by hand (instead of raising a ModbusException): the code of the request + 0x80
     server.function(0x45)(lambda req: bytes([0x45 | 0x80, 0x03]))
+    # an exception with more than its code
+    server.function(0x46)(lambda req: bytes([0x46 | 0x80, 0x03, 0x00]))
     _, port = server.start()
     try:
         c = ModbusClient(host='127.0.0.1', port=port, timeout=2.0)
-        for pdu in (b'\x41', b'\x42'):
+        for pdu in (b'\x41', b'\x42', b'\x46'):
             assert c.custom_request(pdu) is None and c.last_except == 0x04, pdu
         assert c.custom_request(b'\x44') == b'\x44\x01'
         assert c.custom_request(b'\x45') is None and c.last_except == 0x03
