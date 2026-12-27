@@ -45,8 +45,10 @@ valve = MemoryStore(0, coils=1, discrete_inputs=1)
 
 def on_valve_command(event: ChangeEvent) -> None:
     """The open command changed: move the valve (its position feedback follows the command)."""
+    # the current command, not the one of the event: with several clients, the events can come in another order
+    with valve.app.transaction():
+        valve.app.discrete_inputs.write(0, valve.app.coils.read(0))
     for change in event.changes:
-        valve.app.discrete_inputs.write(0, [change.new])
         print('valve', 'opened' if change.new else 'closed', 'by', event.ctx.client.address if event.ctx else '?')
 
 

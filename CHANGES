@@ -134,6 +134,8 @@ Revision history for pyModbusTCP
 
     Since 0.4.0a4 (for the testers of the pre-releases, details above):
 
+    - examples/server_multi_unit.py: the position feedback of the valve could stay different from its command, with
+      several clients that write it at once.
     - server: an exception of more than 2 bytes returned by a function handler is no longer sent (the client refused it
       and closed the connection), the client gets a "slave device failure".
     - ModbusServer.stop(): waits for the end of the requests being processed (2 s at most, then a warning). One of them
