@@ -463,7 +463,7 @@ class TcpToRtuWorker(_rtu.SerialLink):
                  broadcast_max_age: float = DEFAULT_BROADCAST_MAX_AGE) -> None:
         # public
         self.timeout = timeout
-        # request filters (see is_allowed())
+        # request filters (see refusal_code())
         self.allow_broadcast = allow_broadcast
         self.read_only = read_only
         # the relayed functions: read_only is a shortcut for READ_ONLY_FUNCTIONS (with the broadcast refused)
@@ -650,8 +650,8 @@ class TcpToRtuWorker(_rtu.SerialLink):
                 return
             rtu_query.completed.set()
 
-    def is_allowed(self, unit_id: int, pdu: bytes) -> int:
-        """Apply the gateway filters to a request.
+    def refusal_code(self, unit_id: int, pdu: bytes) -> int:
+        """Apply the gateway filters to a request: the exception code of a refused one, 0 if it can be relayed.
 
         :param unit_id: unit id of the request (the RTU slave address)
         :param pdu: request PDU (at least the function code)
@@ -692,7 +692,7 @@ class TcpToRtuWorker(_rtu.SerialLink):
         # gateway filters: refused requests never reach the serial line
         unit_id = req.ctx.unit_id
         client = req.ctx.client
-        exp_code = self.is_allowed(unit_id, req.pdu)
+        exp_code = self.refusal_code(unit_id, req.pdu)
         if exp_code:
             self._refused_log.event('Request refused by the gateway filters: %(count)d request(s) (last: unit '
                                     '%(unit_id)d, function 0x%(func_code)02X, exception 0x%(exp_code)02X, from '
