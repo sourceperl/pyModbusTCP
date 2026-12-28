@@ -152,6 +152,10 @@ part of the update.
 A transaction holds the lock of the store: keep it short. An exception raised in the ``with`` block restores the
 values written in it, then goes on.
 
+A transaction opened in another one, in the same thread, is a part of it: the listeners get a single event, after the
+outer one. If the nested one fails and the outer one catches its exception, only the values written in the nested one
+are restored. If the outer one fails, everything is restored.
+
 Watch the changes
 -----------------
 

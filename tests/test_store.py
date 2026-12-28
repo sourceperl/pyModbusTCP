@@ -145,6 +145,68 @@ class TestTransactions(unittest.TestCase):
         self.assertEqual(len(events), 1)
         self.assertEqual([(c.address, c.new) for c in events[0].changes], [(0, 1), (1, 2)])
 
+    def test_nested_transaction_rollback(self) -> None:
+        """A nested transaction that fails restores its own writes only, the outer one goes on (they were kept)."""
+        store = MemoryStore(16)
+        store.app.holding_registers.write(0, [1, 2, 3, 4])
+        events: list[ChangeEvent] = []
+        store.subscribe(events.append, app_writes=True)
+        with store.app.transaction() as tx:
+            tx.write(H, 0, [10, 20])
+            with self.assertRaises(RuntimeError), store.app.transaction() as nested:
+                # over a value of the outer transaction, twice, in 2 spaces, and by the access of the application
+                nested.write(H, 1, [21, 31])
+                nested.write(H, 1, [22])
+                nested.write(C, 0, [True])
+                store.app.holding_registers.write(3, [41])
+                raise RuntimeError('nested error')
+            self.assertEqual(tx.read(H, 0, 4), [10, 20, 3, 4])
+            self.assertEqual(tx.read(C, 0), [False])
+            tx.write(H, 2, [30])
+        self.assertEqual(store.app.holding_registers.read(0, 4), [10, 20, 30, 4])
+        # one event, without the cancelled writes
+        self.assertEqual(len(events), 1)
+        self.assertEqual([(c.space, c.address, c.old, c.new) for c in events[0].changes],
+                         [(H, 0, 1, 10), (H, 1, 2, 20), (H, 2, 3, 30)])
+
+    def test_nested_transaction_levels(self) -> None:
+        """Each level restores its writes and the ones of the transactions nested in it."""
+        store = MemoryStore(16)
+        events: list[ChangeEvent] = []
+        store.subscribe(events.append, app_writes=True)
+        # the level 2 fails after the end of the level 3: both are cancelled, not the level 1
+        with store.app.transaction() as tx:
+            tx.write(H, 0, [1])
+            with self.assertRaises(RuntimeError), store.app.transaction():
+                tx.write(H, 1, [2])
+                with store.app.transaction():
+                    tx.write(H, 2, [3])
+                raise RuntimeError('level 2')
+        self.assertEqual(store.app.holding_registers.read(0, 3), [1, 0, 0])
+        # the outer one fails: everything is cancelled, a nested one that succeeded too
+        with self.assertRaises(RuntimeError), store.app.transaction() as tx:
+            tx.write(H, 0, [5])
+            with store.app.transaction():
+                tx.write(H, 1, [6])
+            raise RuntimeError('level 1')
+        self.assertEqual(store.app.holding_registers.read(0, 3), [1, 0, 0])
+        self.assertEqual(len(events), 1)
+        # only cancelled writes: no event at all
+        with store.app.transaction() as tx, self.assertRaises(RuntimeError), store.app.transaction():
+            tx.write(H, 0, [7])
+            raise RuntimeError('nested error')
+        self.assertEqual(len(events), 1)
+
+    def test_nested_transaction_rollback_in_a_client_request(self) -> None:
+        """The same in the transaction of a client, through a wrapper: a refused access cancels the nested writes."""
+        store = ReadOnly(MemoryStore(16), spaces=[C])
+        with store.transaction(client_ctx()) as tx:
+            tx.write(H, 0, [1])
+            with self.assertRaises(IllegalFunction), store.transaction(client_ctx()) as nested:
+                nested.write(H, 1, [2])
+                nested.write(C, 0, [True])
+        self.assertEqual(store.app.holding_registers.read(0, 2), [1, 0])
+
     def test_atomic_with_concurrent_writes(self) -> None:
         """Another thread writes the same registers in a loop: a write then read always returns its own write."""
         store = MemoryStore(16)

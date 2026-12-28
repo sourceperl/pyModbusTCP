@@ -212,6 +212,9 @@ class DataStore(ABC):
     def transaction(self, ctx: RequestContext | None = None) -> AbstractContextManager[Transaction]:
         """Return a context manager that runs an atomic transaction (it gives a Transaction object).
 
+        An exception raised in the with block restores the values written in it. A transaction opened in another one
+        (same thread) is a part of it: its values are restored if it fails, and also if the outer one fails later.
+
         :param ctx: the context of a client request, None for the application
         """
 
@@ -335,11 +338,27 @@ class _MemoryTransaction(Transaction):
             self._journal.append((space, seg_address, old_values, seg_values))
             memory[index:index + seg_count] = seg_values
 
-    def _rollback(self) -> None:
-        for space, address, old_values, _ in reversed(self._journal):
+    @contextmanager
+    def _nested(self) -> Generator[Transaction, None, None]:
+        """A transaction nested in this one: an exception restores the values written in the nested one only, the outer
+        one can catch it and go on."""
+        savepoint = len(self._journal)
+        try:
+            yield self
+        except BaseException:
+            self._rollback(savepoint)
+            raise
+
+    def _rollback(self, savepoint: int = 0) -> None:
+        """Cancel the writes, the last one first.
+
+        :param savepoint: a length of the journal: only the writes done since are cancelled (default: every write)
+        """
+        for space, address, old_values, _ in reversed(self._journal[savepoint:]):
             index = address - self._store._start[space]
             self._store._data[space][index:index + len(old_values)] = old_values
-        self._journal.clear()
+        # the cancelled writes are not in the change event either
+        del self._journal[savepoint:]
 
     def _committed_event(self) -> ChangeEvent | None:
         """The change event of the committed transaction, None if it changed nothing."""
@@ -553,7 +572,8 @@ class MemoryStore(DataStore):
         current: _MemoryTransaction | None = getattr(self._local, 'tx', None)
         if current is not None:
             # nested in the same thread (like a mapped function that uses the store): part of the same transaction
-            yield current
+            with current._nested() as tx_nested:
+                yield tx_nested
             return
         event: ChangeEvent | None = None
         sync_listeners: list[_ListenerEntry] = []

@@ -161,6 +161,8 @@ Revision history for pyModbusTCP
     - ReadOnly, AccessControl, Guard, StoreWrapper: a setting of the MemoryStore (lock_timeout, slow_transaction,
       notify_queue_size, notify_queue_values) set on the wrapper was ignored, without any error or check. It is now set
       on the wrapped store (security: the limit was believed to be set).
+    - MemoryStore: a transaction nested in another one, that fails with an exception caught by the outer one, kept the
+      values it wrote. They are now restored, as documented, and are not in the change event.
     - examples/server_custom_function.py: the limit on the setpoints is removed. It was only in the handler of 0x06:
       0x10 and 0x17 bypassed it (security, if this example was copied).
     - mbtcp-rtu2tcp: a request of a standard function must have exactly the size of its fields, like for mbtcp-tcp2rtu
