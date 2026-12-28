@@ -55,6 +55,9 @@ Revision history for pyModbusTCP
     - the typed shortcuts of the store take a byte_order (ByteOrder, default ABCD) instead of big_endian.
     - a ModbusException subclass with a code out of 1 to 255 is refused at its definition (ValueError).
     - the check function of a Guard must return True to allow an access: any other value (None included) refuses it.
+    - TypeError at once for a listener (subscribe()), a check (Guard) or a read or write (MemoryStore.map()) that is not
+      a function, an address or a count of map() that is not an int, app_writes= or threaded= that is not a bool, and
+      default_bit='False' (a text set every bit to True): the error came at the first request, or never.
 
     Breaking changes, tools, utils and examples:
 
@@ -332,6 +335,7 @@ Revision history for pyModbusTCP
     - gateways: the messages of a lost serial port (I/O error, failed reopen, reopened) and of a serial worker that
       doesn't respond are logged with a rate limit (one per 10 s, with their count): a port lost for days filled the
       log with a line per second.
+    - server: the arguments of subscribe(), Guard(), MemoryStore.map() and default_bit are checked at once (breaking).
 
 0.4.0a4 2026-10-28 (pre-release, alpha)
 

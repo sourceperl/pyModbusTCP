@@ -203,6 +203,9 @@ class Guard(StoreWrapper):
 
     def __init__(self, store: DataStore, check: Callable[[RequestContext, Access, Space, int, int], bool]) -> None:
         super().__init__(store)
+        # checked now: else every access of the clients would only fail with a "slave device failure" exception
+        if not callable(check):
+            raise TypeError('check must be a function: check(ctx, access, space, address, count)')
         self._check = check
 
     def check(self, ctx: RequestContext, access: Access, space: Space, address: int, count: int) -> None:

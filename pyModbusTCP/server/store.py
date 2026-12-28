@@ -31,6 +31,7 @@ from typing import Any, NamedTuple
 from ..codec import ByteOrder, ByteOrder64, Codec, DataType, Number
 from ..utils import _to_bool_list, _to_int_list
 from ._common import LogThrottle, logger
+from ._validators import validate_bool
 from .errors import IllegalDataAddress, SlaveDeviceBusy, SlaveDeviceFailure
 from .session import ClientInfo
 
@@ -232,6 +233,7 @@ class DataStore(ABC):
             and two events can come in another order than their commits (a listener that keeps the last value of an
             address can keep the older one)
         :returns: a function to call to unsubscribe
+        :raises TypeError: if listener is not a function, app_writes or threaded not a bool
         :raises RuntimeError: if the thread of the threaded listeners can't be started (no thread left):
             the listener is not registered, a later call tries again
         """
@@ -382,11 +384,29 @@ def _checked_size(value: object, name: str) -> int:
 
 def _checked_count(value: object, name: str) -> int:
     """A bound of the notification queue: an int from 1."""
+    count = _checked_int(value, name)
+    if count < 1:
+        raise ValueError(f'{name} must be at least 1')
+    return count
+
+
+def _checked_int(value: object, name: str) -> int:
+    """An address or a number of addresses: an int, never a bool (its range is checked by the caller)."""
     if isinstance(value, bool) or not isinstance(value, int):
         raise TypeError(f'{name} must be an int')
-    if value < 1:
-        raise ValueError(f'{name} must be at least 1')
     return value
+
+
+def _checked_default_bit(value: Any) -> bool:
+    """The startup value of the bits, like any value of a coil: a bool or an integer.
+
+    Not bool(value): a text (like 'False', read in a configuration file) would set every bit to True.
+    """
+    try:
+        bit: bool = Space.COILS.check_values([value])[0]
+    except TypeError:
+        raise TypeError(f'default_bit must be a bool, not {value!r}') from None
+    return bit
 
 
 def _checked_addresses(value: object, space: Space) -> range:
@@ -512,9 +532,11 @@ class MemoryStore(DataStore):
         :param input_registers: the input registers, if different from size (a number or a range, like coils)
         :param default_bit: startup value of the coils and the discrete inputs (default False)
         :param default_word: startup value of the registers (default 0)
+        :raises TypeError: if default_bit is not a bool (like the text 'False'), or default_word not an int
         """
         sizes = {Space.COILS: coils, Space.DISCRETE_INPUTS: discrete_inputs,
                  Space.HOLDING_REGISTERS: holding_registers, Space.INPUT_REGISTERS: input_registers}
+        default_bit = _checked_default_bit(default_bit)
         default_word = Space.HOLDING_REGISTERS.check_values([default_word])[0]
         self._data: dict[Space, list[Any]] = {}
         # the address of the first value of each space in memory (self._data[space][0])
@@ -525,7 +547,7 @@ class MemoryStore(DataStore):
             else:
                 addresses = _checked_addresses(addresses, space)
             self._start[space] = addresses.start
-            self._data[space] = [bool(default_bit) if space.is_bit else default_word] * len(addresses)
+            self._data[space] = [default_bit if space.is_bit else default_word] * len(addresses)
         self._maps: dict[Space, list[_Mapping]] = {space: [] for space in Space}
         self._lock = threading.Lock()
         # the transaction in progress in the current thread (a nested transaction joins it)
@@ -684,10 +706,17 @@ class MemoryStore(DataStore):
             "illegal data address" exception). The store can't restore what this function did if the transaction
             fails afterwards: only the values in memory are restored.
         :raises ValueError: if the range overlaps another mapped range, or is out of 0 to 65535
-        :raises TypeError: if space is not a Space (like a text, 'coils')
+        :raises TypeError: if space is not a Space (like a text, 'coils'), address or count not an int, read or write
+            not a function
         :raises RuntimeError: if this thread is in a transaction of the store
         """
         space = _checked_space(space)
+        address, count = _checked_int(address, 'address'), _checked_int(count, 'count')
+        # checked now: these functions are only called by the first request on the range
+        if not callable(read):
+            raise TypeError('read must be a function')
+        if write is not None and not callable(write):
+            raise TypeError('write must be a function or None')
         if getattr(self._local, 'tx', None) is not None:
             # this thread holds the lock (not reentrant): to wait for it here would block the whole store forever
             raise RuntimeError("map() can't be called in a transaction of the store")
@@ -703,7 +732,10 @@ class MemoryStore(DataStore):
     # notifications
 
     def subscribe(self, listener: Listener, app_writes: bool = False, threaded: bool = False) -> Callable[[], None]:
-        entry = _ListenerEntry(listener, app_writes, threaded)
+        # checked now: the listener is only called after the first change, and its errors are only logged
+        if not callable(listener):
+            raise TypeError('listener must be a function')
+        entry = _ListenerEntry(listener, validate_bool(app_writes, 'app_writes'), validate_bool(threaded, 'threaded'))
         with self._listeners_lock:
             if threaded and self._notify_queue is None:
                 notify_queue: queue.Queue[tuple[Listener, ChangeEvent]] = queue.Queue(maxsize=self.notify_queue_size)

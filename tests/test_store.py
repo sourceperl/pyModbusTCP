@@ -67,6 +67,28 @@ class TestMemoryStore(unittest.TestCase):
         self.assertEqual(repr(MemoryStore(0, holding_registers=2)),
                          'MemoryStore(coils=0, discrete_inputs=0, holding_registers=2, input_registers=0)')
 
+    def test_default_bit_type(self) -> None:
+        """A text is refused ('False' would set every bit), an integer is a bit like for any coil value."""
+        for bad in ('False', '', None, 0.0):
+            with self.subTest(default_bit=bad), self.assertRaisesRegex(TypeError, '^default_bit must be a bool'):
+                MemoryStore(1, default_bit=bad)  # type: ignore[arg-type]
+        for value, bit in ((0, False), (1, True)):
+            self.assertEqual(MemoryStore(1, default_bit=value).app.coils.read(0), [bit])  # type: ignore[arg-type]
+
+    def test_subscribe_arguments(self) -> None:
+        """A wrong argument is refused by subscribe(), nothing is registered (on the store or on a wrapper)."""
+        def listener(_event: ChangeEvent) -> None:
+            raise AssertionError('never registered')
+
+        memory = MemoryStore(16)
+        for store in (memory, ReadOnly(memory)):
+            for args, name in (((None,), 'listener'), (('on_change',), 'listener'), ((listener, 'no'), 'app_writes'),
+                               ((listener, 1), 'app_writes'), ((listener, True, None), 'threaded')):
+                with self.subTest(store=store, args=args), self.assertRaisesRegex(TypeError, f'^{name} must be'):
+                    store.subscribe(*args)
+        self.assertEqual(memory._listeners, [])
+        self.assertIsNone(memory._notify_queue)
+
     def test_read_write_all_spaces(self) -> None:
         store = MemoryStore(16)
         store.app.coils.write(1, [1, 0, True])
@@ -648,6 +670,19 @@ class TestMappedRanges(unittest.TestCase):
             with self.subTest(address=address, count=count), self.assertRaises(ValueError):
                 store.map(H, address, count, read=lambda address, count, ctx: [0] * count)
 
+    def test_mapping_arguments(self) -> None:
+        """A wrong argument is refused by map(), not by the first request on the range."""
+        def read(_address: int, count: int, _ctx: RequestContext | None) -> list[int]:
+            return [0] * count
+
+        store = MemoryStore(16)
+        for args, name in (((1.5, 1, read), 'address'), ((True, 1, read), 'address'), (('1', 1, read), 'address'),
+                           ((1, 1.0, read), 'count'), ((1, True, read), 'count'), ((1, 1, None), 'read'),
+                           ((1, 1, [0]), 'read'), ((1, 1, read, 'write'), 'write')):
+            with self.subTest(args=args), self.assertRaisesRegex(TypeError, f'^{name} must be'):
+                store.map(H, *args)
+        self.assertEqual(store._maps[H], [])
+
     def test_bad_values_from_a_mapping(self) -> None:
         store = MemoryStore(0)
         store.map(H, 0, 2, read=lambda address, count, ctx: [1])
@@ -981,6 +1016,11 @@ class TestWrappers(unittest.TestCase):
         read_only.check(ctx, 'read', H, 0, 1)  # type: ignore[arg-type]
         with self.assertRaises(IllegalFunction):
             read_only.check(ctx, 'write', H, 0, 1)  # type: ignore[arg-type]
+
+    def test_guard_needs_a_function(self) -> None:
+        for bad in (None, True, 'read'):
+            with self.subTest(check=bad), self.assertRaisesRegex(TypeError, '^check must be a function'):
+                Guard(MemoryStore(16), bad)  # type: ignore[arg-type]
 
     def test_guard_fails_closed(self) -> None:
         """Only True allows an access: a check that returns None (a forgotten return), 0, 1 or a string refuses it
