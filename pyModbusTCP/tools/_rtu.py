@@ -46,6 +46,7 @@ from ..constants import (
     WRITE_SINGLE_COIL,
     WRITE_SINGLE_REGISTER,
 )
+from ..server._common import LogThrottle
 from ..utils import crc16
 
 # exceptions raised by the serial port when the device is lost (explicit type,
@@ -325,6 +326,16 @@ class SerialLink:
         self.end_of_frame = end_of_frame
         self._log = log
         self._last_reopen_try = 0.0
+        # a port lost for days, or lost and found again in a loop (a bad contact): each message once per 10 s at most
+        self._io_error_log = LogThrottle(log, level=logging.ERROR)
+        self._reopen_failed_log = LogThrottle(log)
+        self._reopened_log = LogThrottle(log, level=logging.INFO)
+
+    def _on_io_error(self, exc: BaseException) -> None:
+        """Log an I/O error of the serial port (typically the USB adapter was unplugged) and close the port."""
+        self._io_error_log.event('Serial I/O error: %(count)d error(s) (port %(port)s, last %(exc)r)',
+                                 port=self.serial_port.port, exc=exc)
+        self._close_port()
 
     def _close_port(self) -> None:
         """Close the serial port after an I/O error (never raises)."""
@@ -350,9 +361,12 @@ class SerialLink:
         try:
             port.open()
         except SERIAL_IO_ERRORS as e:
-            self._log.warning('Unable to reopen serial port %s: %r', port.port, e)
+            self._reopen_failed_log.event('Unable to reopen serial port %(port)s: %(count)d attempt(s) (last %(exc)r)',
+                                          port=port.port, exc=e)
             return False
-        self._log.info('Serial port %s reopened', port.port)
+        # the failed attempts not logged yet: before the success, not up to 10 s after it
+        self._reopen_failed_log.flush()
+        self._reopened_log.event('Serial port %(port)s reopened: %(count)d time(s)', port=port.port)
         self._port_reopened()
         return True
 

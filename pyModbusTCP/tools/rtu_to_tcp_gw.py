@@ -322,8 +322,7 @@ class SlaveSerialWorkerModel(SerialLink):
             except SERIAL_IO_ERRORS as e:
                 # typically the USB adapter was unplugged (errno 5, Input/output error).
                 # Never stop: close the port, it is reopened automatically
-                logger.error('Serial I/O error: %r (port %s)', e, self.serial_port.port)
-                self._close_port()
+                self._on_io_error(e)
             except Exception:  # noqa: BLE001
                 # safety net: the worker must survive
                 self._error_log.event('Unexpected error in serial worker: %(count)d error(s)', exc_info=True)

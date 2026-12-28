@@ -548,6 +548,7 @@ class TcpToRtuWorker(_rtu.SerialLink):
         self._too_old_log = LogThrottle(logger)
         self._stray_log = LogThrottle(logger)
         self._error_log = LogThrottle(logger, level=logging.ERROR)
+        self._stuck_log = LogThrottle(logger, level=logging.ERROR)
         # broadcasts in the queue (waiting for the bus), at most broadcast_buffer
         self._broadcast_lock = Lock()
         self._broadcasts_waiting = 0
@@ -685,8 +686,7 @@ class TcpToRtuWorker(_rtu.SerialLink):
             # typically the USB adapter was unplugged (errno 5, Input/output error).
             # Never stop: close the port, the client gets a modbus exception
             # and the port is reopened automatically on a later request
-            logger.error('Serial I/O error: %r (port %s)', e, self.serial_port.port)
-            self._close_port()
+            self._on_io_error(e)
         except Exception:  # noqa: BLE001
             # safety net: the worker must survive, or every client would hang
             self._error_log.event('Unexpected error in serial worker: %(count)d error(s)', exc_info=True)
@@ -940,7 +940,8 @@ class TcpToRtuWorker(_rtu.SerialLink):
             if stalled and not rtu_query.completed.is_set():
                 # the worker must not use the serial line for a request that nobody waits for
                 rtu_query.cancelled = True
-                logger.error('Serial worker not responding (unit %d)', rtu_query.request.slave_address)
+                self._stuck_log.event('Serial worker not responding: %(count)d request(s) given up (last for unit '
+                                      '%(unit_id)d)', unit_id=rtu_query.request.slave_address)
                 raise GatewayPathUnavailable()
         if rtu_query.dropped:
             # 0x0A, not 0x0B: the client knows that the slave never received this request

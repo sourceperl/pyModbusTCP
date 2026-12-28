@@ -23,6 +23,7 @@ import pytest
 from pyModbusTCP.client import ModbusClient
 from pyModbusTCP.constants import VERSION
 from pyModbusTCP.server import DeviceIdentification, MemoryStore, ModbusServer, Space
+from pyModbusTCP.server._common import flush_log_throttles
 from pyModbusTCP.tools import _entry
 from pyModbusTCP.tools import client as cli_tool
 from pyModbusTCP.tools._common import FunctionFilter, setup_logging
@@ -879,6 +880,25 @@ def test_tcp2rtu_worker_not_responding() -> None:
     # the exchange ended (no answer of the slave: 0x0B), the request was never given up (0x0A)
     assert exc_info.value.code == 0x0B
     assert done.is_set()
+
+
+def test_tcp2rtu_worker_not_responding_log(monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
+    """A stuck worker is logged once per interval at most, with the number of requests given up."""
+    pytest.importorskip('serial')
+    from pyModbusTCP.server import ModbusException, Request, RequestContext
+    from pyModbusTCP.server.session import ClientInfo
+    from pyModbusTCP.tools import tcp_to_rtu_gw
+    worker = tcp_to_rtu_gw.TcpToRtuWorker(SilentSerial())  # type: ignore[arg-type]
+    monkeypatch.setattr(worker, 'max_exchange_time', lambda: 0.02)
+    with caplog.at_level(logging.ERROR, logger='mbtcp-tcp2rtu'):
+        for unit_id in (1, 2, 3):
+            ctx = RequestContext(client=ClientInfo('127.0.0.1', 50000), unit_id=unit_id, function_code=3)
+            with pytest.raises(ModbusException):
+                worker.relay_request(Request(pdu=b'\x03\x00\x00\x00\x01', ctx=ctx, store=MemoryStore(0)))
+        flush_log_throttles(worker)
+    assert [r.getMessage() for r in caplog.records] == [
+        'Serial worker not responding: 1 request(s) given up (last for unit 1)',
+        'Serial worker not responding: 2 request(s) given up (last for unit 3)']
 
 
 class LowBaudrateSerial(SilentSerial):
@@ -2021,6 +2041,46 @@ def test_serial_port_locked_again_after_reopen(pty_device: str) -> None:
             _rtu.open_serial(pty_device)
     finally:
         link.serial_port.close()
+
+
+def test_serial_port_lost_log(monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
+    """A port that stays lost, or that comes and goes, doesn't fill the log: each message once per interval at most,
+    with its count. The failed attempts are logged before the success."""
+    pytest.importorskip('serial')
+    from pyModbusTCP.tools import _rtu
+
+    class LostPort(SilentSerial):
+        port = 'lost'
+        is_open = False
+        back = False
+
+        def open(self) -> None:
+            if not self.back:
+                raise OSError(2, 'No such file or directory')
+            self.is_open = True
+
+        def close(self) -> None:
+            self.is_open = False
+
+    monkeypatch.setattr(_rtu, 'RECONNECT_DELAY', 0.0)
+    port = LostPort()
+    link = _rtu.SerialLink(port, None, logging.getLogger('mbtcp-test'))  # type: ignore[arg-type]
+    with caplog.at_level(logging.INFO, logger='mbtcp-test'):
+        for _ in range(5):
+            assert not link._ensure_port_open()
+        port.back = True
+        for _ in range(4):
+            assert link._ensure_port_open()
+            link._on_io_error(OSError(5, 'Input/output error'))
+        flush_log_throttles(link)
+    lost, io_error = "FileNotFoundError(2, 'No such file or directory')", "OSError(5, 'Input/output error')"
+    assert [r.getMessage() for r in caplog.records] == [
+        f'Unable to reopen serial port lost: 1 attempt(s) (last {lost})',
+        f'Unable to reopen serial port lost: 4 attempt(s) (last {lost})',
+        'Serial port lost reopened: 1 time(s)',
+        f'Serial I/O error: 1 error(s) (port lost, last {io_error})',
+        f'Serial I/O error: 3 error(s) (port lost, last {io_error})',
+        'Serial port lost reopened: 3 time(s)']
 
 
 # --- mbtcp-rtu2tcp ---
