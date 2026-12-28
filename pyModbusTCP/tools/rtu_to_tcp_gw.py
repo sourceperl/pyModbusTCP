@@ -98,6 +98,12 @@ The port must however be openable at startup, otherwise the gateway exits.
 Exit codes: 0 normal stop (Ctrl-C or SIGTERM), 1 serial port cannot be opened at
 startup, 2 invalid parameter.
 
+STOP
+----
+On Ctrl-C or SIGTERM, the gateway sends the broadcasts still waiting for the
+server, then stops: 5 s at most, even with a longer timeout (-t). The ones not
+sent by then are dropped and logged.
+
 LIMITATIONS
 -----------
 - The gateway acts as one single RTU slave: it answers to one address only (-a).
@@ -200,6 +206,8 @@ from ._rtu import (
     MIN_EOF_DELAY,
     RECONNECT_DELAY,
     SERIAL_IO_ERRORS,
+    STOP_DELAY,
+    STOP_POLL_DELAY,
     ModbusRTUFrame,
     SerialLink,
     hexdump,
@@ -210,8 +218,6 @@ from ._rtu import (
 
 logger = logging.getLogger("mbtcp-rtu2tcp")
 
-# how long to wait for the start of a frame before checking the stop flag (seconds)
-IDLE_POLL_DELAY = 0.5
 # max number of broadcasts waiting for the server (the next ones are dropped): a master that sends broadcasts faster
 # than the server answers never builds a long backlog, and a request to the gateway never waits behind it for long
 BROADCAST_BACKLOG = 4
@@ -254,7 +260,7 @@ class SlaveSerialWorkerModel(SerialLink):
         """
         port = self.serial_port
         # wait for the first byte of data (periodically wake up to check the stop flag)
-        port.timeout = IDLE_POLL_DELAY
+        port.timeout = STOP_POLL_DELAY
         rx_raw: bytes = port.read(1)
         # if ok, wait for the remaining until the line is silent for end of frame delay.
         # Note: pyserial ignores inter_byte_timeout on POSIX, and read(n) waits for n bytes
@@ -383,10 +389,26 @@ class RtuToTcpWorker(SlaveSerialWorkerModel):
         finally:
             self._jobs.put(None)
             if self._relay_thread is not None and self._relay_thread.ident is not None:
-                # the broadcasts still waiting are sent before the stop, each one ends within the timeout of the client
-                self._relay_thread.join((BROADCAST_BACKLOG + 1) * self.mbus_cli.timeout + 1.0)
+                # the broadcasts still waiting are sent before the stop, but for STOP_DELAY at most: each one can last
+                # the timeout of the client
+                self._relay_thread.join(STOP_DELAY)
+                self._drop_waiting_jobs()
             # the events of the relay thread too (dropped broadcasts, invalid responses)
             flush_log_throttles(self)
+
+    def _drop_waiting_jobs(self) -> None:
+        """Empty the queue of the relay thread at the end: the request that it still sends (if any) is its last one."""
+        broadcasts = 0
+        while True:
+            try:
+                job = self._jobs.get_nowait()
+            except queue.Empty:
+                break
+            # (None: a stop, done is only set for a request whose response is awaited)
+            broadcasts += job is not None and job.done is None
+        self._jobs.put(None)
+        if broadcasts:
+            logger.warning('Stop: %d broadcast(s) still waiting for the server, dropped', broadcasts)
 
     @property
     def relay_running(self) -> bool:
@@ -397,16 +419,15 @@ class RtuToTcpWorker(SlaveSerialWorkerModel):
     def close_client(self) -> bool:
         """Close the Modbus/TCP client at the end, unless the relay thread still uses it.
 
-        ModbusClient is not thread-safe: run() waits for the relay thread within a bound, but past it (a request held
-        longer than the timeout of the client, like a name resolution, that it doesn't limit, or a second Ctrl-C during
-        the wait), a close() from another thread would break its request in progress. The client is then left to this
-        daemon thread, its socket is closed with the process.
+        ModbusClient is not thread-safe: run() waits for the relay thread for STOP_DELAY at most, but past it (a server
+        that doesn't answer with a long timeout, a name resolution, or a second Ctrl-C during the wait), a close() from
+        another thread would break its request in progress. The client is then left to this daemon thread, its socket
+        is closed with the process.
 
         :returns: True if the client is closed
         """
         if self.relay_running:
-            logger.warning('The relay thread still uses the Modbus/TCP client (a request held longer than its '
-                           'timeout?): not closed, it ends with the process')
+            logger.warning('Stop: no answer yet of the Modbus/TCP server to the request in progress, given up')
             return False
         self.mbus_cli.close()
         return True
@@ -462,7 +483,7 @@ class RtuToTcpWorker(SlaveSerialWorkerModel):
             return None, EXP_GATEWAY_PATH_UNAVAILABLE
         assert job.done is not None
         # each request waiting before it ends within the timeout of the client: check the stop flag meanwhile
-        while not job.done.wait(IDLE_POLL_DELAY):
+        while not job.done.wait(STOP_POLL_DELAY):
             if self._stop_asked:
                 return None, EXP_GATEWAY_TARGET_DEVICE_FAILED_TO_RESPOND
         return job.result

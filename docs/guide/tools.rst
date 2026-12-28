@@ -258,6 +258,18 @@ without RS-485 support (a pseudo-terminal, most USB adapters) refuses it at star
 On Windows, only the default levels and delays are accepted; macOS has no RS-485 mode. Without these options, the
 RS-485 mode of the driver is not changed.
 
+Stop of the gateways
+--------------------
+
+On SIGTERM (systemd, ``docker stop``), a gateway stops within about 5 s, even with a longer timeout ``-t``:
+
+- ``mbtcp-tcp2rtu``: the request in progress on the serial line has 5 s at most to end. The waiting requests are never
+  written on the line: their clients get exception 0x0A, a waiting broadcast is dropped and logged;
+- ``mbtcp-rtu2tcp``: the broadcasts still waiting for the server are sent during these 5 s, the others are dropped and
+  logged.
+
+Ctrl-C is the same, except that ``mbtcp-tcp2rtu`` doesn't wait for the request in progress.
+
 A serial port is for one tool at a time
 ---------------------------------------
 

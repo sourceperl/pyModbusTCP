@@ -105,6 +105,13 @@ The port must however be openable at startup, otherwise the gateway exits.
 Exit codes: 0 normal stop (Ctrl-C or SIGTERM), 1 serial port cannot be opened at
 startup, 2 Modbus server error or invalid parameter.
 
+STOP
+----
+On SIGTERM, the request in progress on the serial line has 5 s at most to end,
+even with a longer timeout (-t). The waiting requests are never written on the
+serial line: their clients get exception 0x0A, a waiting broadcast is dropped
+and logged. Ctrl-C doesn't wait for the request in progress.
+
 ACCESS CONTROL
 --------------
 Modbus has no authentication: any client that can reach the gateway can drive
@@ -302,6 +309,8 @@ from ._rtu import (
     MAX_SLAVE_ADDRESS,
     MIN_EOF_DELAY,
     SERIAL_IO_ERRORS,
+    STOP_DELAY,
+    STOP_POLL_DELAY,
     hexdump,
     open_serial,
     request_size_ok,
@@ -414,8 +423,8 @@ class RtuQuery:
         self.cancelled = False
         # is the client still there? (see Request.client_connected)
         self.client_connected = client_connected
-        # set by the worker for a write that waited too long: refused, never written on the bus
-        self.too_old = False
+        # set by the worker for a request never written on the bus: a write that waited too long, or the gateway stops
+        self.dropped = False
         self.request = CheckedRTUFrame()
         self.response = CheckedRTUFrame()
         # time the request was queued (a write that waited too long for the bus is never written)
@@ -542,38 +551,52 @@ class TcpToRtuWorker(_rtu.SerialLink):
         # broadcasts in the queue (waiting for the bus), at most broadcast_buffer
         self._broadcast_lock = Lock()
         self._broadcasts_waiting = 0
-        # worker stop flag
-        self._stop = Event()
+        # worker stop flag: a bool, not an Event, like mbtcp-rtu2tcp. stop() is called by the SIGTERM handler: a second
+        # signal during Event.set() would wait forever for the lock held by the first one
+        self._stop_asked = False
+        # True once the loop has ended: nobody takes the requests of the queue anymore
+        self._loop_ended = False
         self._last_bus_activity = 0.0
         # time the worker took its last request from the queue (see _run_query(): a worker that takes none is stuck)
         self._last_take = time.monotonic()
 
     def stop(self) -> None:
-        """Ask the worker loop to exit."""
-        self._stop.set()
+        """Ask the worker loop to exit (called by a signal handler: never take a lock here).
 
-    def _wait_bus_idle(self) -> None:
-        """Wait for the end of the silent interval of the bus (between frames, or after a broadcast)."""
+        The exchange in progress has STOP_DELAY to end, the requests of the queue are never written on the bus.
+        """
+        self._stop_asked = True
+
+    def _wait_bus_idle(self) -> bool:
+        """Wait for the end of the silent interval of the bus (between frames, or after a broadcast).
+
+        :returns: False if the stop is asked before its end: nothing must be written on the bus
+        """
         # perf_counter(): the interframe delay is a few ms, monotonic() has a 15.6 ms step on Windows before
         # Python 3.13
-        idle = self._last_bus_activity + self.interframe_delay - time.perf_counter()
-        if idle > 0:
-            time.sleep(idle)
+        end = self._last_bus_activity + self.interframe_delay
+        while (idle := end - time.perf_counter()) > 0:
+            if self._stop_asked:
+                return False
+            time.sleep(min(idle, STOP_POLL_DELAY))
+        return True
 
     def _transaction(self, request: bytes) -> bytes:
         """Send a request frame on the serial line and return the raw answer.
 
         RTU frames have no transaction id: a frame that is not the response of this request (a late reply of a
         slave to a previous request, a corrupted frame) is ignored, and the gateway keeps listening for the right one
-        until the timeout. A late reply with exactly the shape of the response (same function, same quantity) can't
-        be told apart from it: the timeout must be longer than the response time of the slave.
+        until the timeout (at most STOP_DELAY once the stop is asked). A late reply with exactly the shape of the
+        response (same function, same quantity) can't be told apart from it: the timeout must be longer than the
+        response time of the slave.
 
         :return: raw frame of the response, empty if no valid answer before timeout
         :raises serialutil.SerialException: on serial I/O error
         """
         port = self.serial_port
         # respect the silent interval between frames
-        self._wait_bus_idle()
+        if not self._wait_bus_idle():
+            return b''
         # send to serial
         port.reset_input_buffer()
         port.write(request)
@@ -587,11 +610,18 @@ class TcpToRtuWorker(_rtu.SerialLink):
             return b''
         request_frame = CheckedRTUFrame(request)
         deadline = time.monotonic() + self.timeout
+        stopping = False
         while (remaining := deadline - time.monotonic()) > 0:
-            rx_raw = self._read_frame(remaining)
+            if self._stop_asked and not stopping:
+                # the slave can still answer (a write is then not reported as failed), but not for a long timeout
+                stopping = True
+                deadline = min(deadline, time.monotonic() + STOP_DELAY)
+                continue
+            # wake up to check the stop flag: a signal handler doesn't end a read
+            rx_raw = self._read_frame(min(remaining, STOP_POLL_DELAY))
             self._last_bus_activity = time.perf_counter()
             if not rx_raw:
-                break
+                continue
             logger.debug('RTU Rx %s', hexdump(rx_raw))
             response = find_response(rx_raw, request_frame)
             if response:
@@ -624,40 +654,42 @@ class TcpToRtuWorker(_rtu.SerialLink):
 
     def loop(self) -> None:
         """Serial worker main loop (returns after stop() is called)."""
-        while not self._stop.is_set():
-            # get next exchange from queue (periodically wake up to check the stop flag)
-            try:
-                rtu_query = self.rtu_queries_q.get(timeout=0.5)
-            except queue.Empty:
-                continue
-            self._last_take = time.monotonic()
-            if not self._still_wanted(rtu_query):
-                rtu_query.completed.set()
-                continue
-            try:
-                if self._ensure_port_open():
-                    rtu_query.response.raw = self._transaction(rtu_query.request.raw)
-                else:
-                    # port lost and not yet back: fail fast, the client gets a modbus exception
-                    rtu_query.response.raw = b''
-            except SERIAL_IO_ERRORS as e:
-                # typically the USB adapter was unplugged (errno 5, Input/output error).
-                # Never stop: close the port, the client gets a modbus exception
-                # and the port is reopened automatically on a later request
-                logger.error('Serial I/O error: %r (port %s)', e, self.serial_port.port)
-                rtu_query.response.raw = b''
-                self._close_port()
-            except Exception:  # noqa: BLE001
-                # safety net: the worker must survive, or every client would hang
-                self._error_log.event('Unexpected error in serial worker: %(count)d error(s)', exc_info=True)
-                rtu_query.response.raw = b''
-            finally:
-                # mark all as done (always, or the TCP client thread would hang)
-                rtu_query.completed.set()
-        # on exit, release anyone still waiting
-        self._drain_queue()
-        # the events counted by the rate limited logs, not logged yet
-        flush_log_throttles(self)
+        try:
+            while not self._stop_asked:
+                # get next exchange from queue (periodically wake up to check the stop flag)
+                try:
+                    rtu_query = self.rtu_queries_q.get(timeout=STOP_POLL_DELAY)
+                except queue.Empty:
+                    continue
+                self._last_take = time.monotonic()
+                try:
+                    self._process(rtu_query)
+                finally:
+                    # mark all as done (always, or the TCP client thread would hang)
+                    rtu_query.completed.set()
+        finally:
+            # on exit (Ctrl-C too), release anyone still waiting; the flag first: a request queued from here on is
+            # released by its own thread (see _queue())
+            self._loop_ended = True
+            self._drain_queue()
+            # the events counted by the rate limited logs, not logged yet
+            flush_log_throttles(self)
+
+    def _process(self, rtu_query: RtuQuery) -> None:
+        """Do the exchange of a request on the serial line, if it's still wanted (its response is empty on error)."""
+        try:
+            # port lost and not yet back: fail fast, the client gets a modbus exception
+            if self._still_wanted(rtu_query) and self._ensure_port_open():
+                rtu_query.response.raw = self._transaction(rtu_query.request.raw)
+        except SERIAL_IO_ERRORS as e:
+            # typically the USB adapter was unplugged (errno 5, Input/output error).
+            # Never stop: close the port, the client gets a modbus exception
+            # and the port is reopened automatically on a later request
+            logger.error('Serial I/O error: %r (port %s)', e, self.serial_port.port)
+            self._close_port()
+        except Exception:  # noqa: BLE001
+            # safety net: the worker must survive, or every client would hang
+            self._error_log.event('Unexpected error in serial worker: %(count)d error(s)', exc_info=True)
 
     def _still_wanted(self, rtu_query: RtuQuery) -> bool:
         """A request taken from the queue: True if it must still be written on the bus.
@@ -670,7 +702,9 @@ class TcpToRtuWorker(_rtu.SerialLink):
             # its client already has its response, it may have closed the connection since
             return self._broadcast_on_time(rtu_query)
         # checked after the silent interval of the bus (it can be long after a broadcast), just before the write
-        self._wait_bus_idle()
+        if not self._wait_bus_idle():
+            rtu_query.dropped = True
+            return False
         if rtu_query.cancelled:
             # nobody waits for its answer anymore: don't hold the serial line for it
             return False
@@ -682,7 +716,7 @@ class TcpToRtuWorker(_rtu.SerialLink):
         age = time.monotonic() - rtu_query.queued_at
         if age <= self.write_max_age or READ_ONLY_FUNCTIONS.allows(rtu_query.request.pdu):
             return True
-        rtu_query.too_old = True
+        rtu_query.dropped = True
         self._too_old_log.event('Write refused, too old for the bus: %(count)d request(s) (last for unit %(unit_id)d, '
                                 'waited %(age).1f s, max %(max_age)g s)', unit_id=rtu_query.request.slave_address,
                                 age=age, max_age=self.write_max_age)
@@ -693,7 +727,9 @@ class TcpToRtuWorker(_rtu.SerialLink):
         with self._broadcast_lock:
             self._broadcasts_waiting -= 1
         # the age on the bus, after its silent interval (it can be long after a previous broadcast)
-        self._wait_bus_idle()
+        if not self._wait_bus_idle():
+            logger.warning('Stop: 1 broadcast waiting for the end of the silence of the bus, dropped')
+            return False
         age = time.monotonic() - rtu_query.queued_at
         if age <= self.broadcast_max_age:
             return True
@@ -703,12 +739,19 @@ class TcpToRtuWorker(_rtu.SerialLink):
         return False
 
     def _drain_queue(self) -> None:
+        """Release the requests still in the queue at the stop: they are never written on the bus."""
+        broadcasts = 0
         while True:
             try:
                 rtu_query = self.rtu_queries_q.get_nowait()
             except queue.Empty:
-                return
+                break
+            broadcasts += rtu_query.is_broadcast
+            rtu_query.dropped = True
             rtu_query.completed.set()
+        if broadcasts:
+            # their clients already have a normal response
+            logger.warning('Stop: %d broadcast(s) still waiting for the bus, dropped', broadcasts)
 
     def refusal_code(self, unit_id: int, pdu: bytes) -> int:
         """Apply the gateway filters to a request: the exception code of a refused one, 0 if it can be relayed.
@@ -792,8 +835,8 @@ class TcpToRtuWorker(_rtu.SerialLink):
 
         :param host: client host of the request (see host_key()), the serial line is shared in turn between hosts
         :returns: the response PDU of the slave
-        :raises ModbusException: gateway overloaded, serial worker not responding or write that waited too long (0x0A),
-            no valid answer (0x0B), broadcast while the broadcast buffer is full (0x06)
+        :raises ModbusException: gateway overloaded or stopped, serial worker not responding or write that waited too
+            long (0x0A), no valid answer (0x0B), broadcast while the broadcast buffer is full (0x06)
         """
         if req.ctx.unit_id == BROADCAST_ADDRESS:
             return self._relay_broadcast(req, host)
@@ -859,7 +902,7 @@ class TcpToRtuWorker(_rtu.SerialLink):
     def _queue(self, req: Request, host: str) -> RtuQuery:
         """Put the request in the queue of the serial line.
 
-        :raises ModbusException: gateway overloaded (0x0A)
+        :raises ModbusException: gateway overloaded, or stopped (0x0A)
         """
         # init a serial exchange from the request
         rtu_query = RtuQuery(host, req.client_connected)
@@ -872,12 +915,19 @@ class TcpToRtuWorker(_rtu.SerialLink):
             self._overloaded_log.event('Gateway overloaded: %(count)d request(s) rejected (queue full, last from '
                                        '%(client)s)', client=req.ctx.client.address)
             raise GatewayPathUnavailable() from None
+        if self._loop_ended:
+            # queued too late for the last _drain_queue() of the loop, maybe
+            self._drain_queue()
+            rtu_query.completed.wait(STOP_POLL_DELAY)
+            if rtu_query.dropped:
+                raise GatewayPathUnavailable()
         return rtu_query
 
     def _run_query(self, req: Request, host: str) -> RtuQuery:
         """Queue the request for the serial line and wait for the end of its exchange.
 
-        :raises ModbusException: gateway overloaded, serial worker not responding or write that waited too long (0x0A)
+        :raises ModbusException: gateway overloaded or stopped, serial worker not responding or write that waited too
+            long (0x0A)
         """
         rtu_query = self._queue(req, host)
         # wait result, as long as the worker goes on with the queue: the time in the queue has no useful bound (the
@@ -892,8 +942,8 @@ class TcpToRtuWorker(_rtu.SerialLink):
                 rtu_query.cancelled = True
                 logger.error('Serial worker not responding (unit %d)', rtu_query.request.slave_address)
                 raise GatewayPathUnavailable()
-        if rtu_query.too_old:
-            # 0x0A, not 0x0B: the client knows that the slave never received this write
+        if rtu_query.dropped:
+            # 0x0A, not 0x0B: the client knows that the slave never received this request
             raise GatewayPathUnavailable()
         return rtu_query
 

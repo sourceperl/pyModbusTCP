@@ -685,6 +685,13 @@ def wait_writes(port: TimedSerial, count: int, timeout: float = 10.0) -> None:
     time.sleep(0.5)
 
 
+def wait_queued(worker: Any, count: int) -> None:
+    """Wait until count requests are in the queue of a TcpToRtuWorker."""
+    deadline = time.monotonic() + 5.0
+    while worker.rtu_queries_q.qsize() < count and time.monotonic() < deadline:
+        time.sleep(0.01)
+
+
 @contextlib.contextmanager
 def broadcast_gateway(port: Any, **kwargs: Any) -> Generator[int, None, None]:
     """A gateway (worker thread and TCP server) on port that relays broadcasts, yields its TCP port."""
@@ -725,6 +732,116 @@ def test_tcp2rtu_request_after_broadcast() -> None:
         worker.stop()
         srv.stop()
         thread.join(5.0)
+
+
+@pytest.mark.parametrize('ctrl_c', [False, True])
+def test_tcp2rtu_stop_during_a_long_timeout(ctrl_c: bool, monkeypatch: pytest.MonkeyPatch) -> None:
+    """At the stop, the request in progress has STOP_DELAY to end (0x0B), not the whole timeout; the waiting ones, and
+    one that comes after the stop, are released at once, never written on the bus (0x0A). Ctrl-C releases them too."""
+    pytest.importorskip('serial')
+    from pyModbusTCP.tools import tcp_to_rtu_gw
+    monkeypatch.setattr(tcp_to_rtu_gw, 'STOP_DELAY', 0.3)
+    interrupted = threading.Event()
+
+    class Port(TimedSerial):
+        def read(self, size: int = 1) -> bytes:
+            if interrupted.is_set():
+                raise KeyboardInterrupt
+            return super().read(size)
+
+    port = Port()
+    worker = tcp_to_rtu_gw.TcpToRtuWorker(port, timeout=60.0)  # type: ignore[arg-type]
+    raised: list[BaseException] = []
+
+    def loop() -> None:
+        try:
+            worker.loop()
+        except KeyboardInterrupt as e:
+            raised.append(e)
+
+    results: dict[int, int] = {}
+
+    def client(unit_id: int) -> None:
+        with ModbusClient('127.0.0.1', tcp_port, unit_id=unit_id, timeout=20.0) as c:
+            assert c.read_holding_registers(0) is None
+            results[unit_id] = c.last_except
+
+    srv = ModbusServer(host='127.0.0.1', port=0, no_block=True, functions={}, fallback=worker.relay_request)
+    _, tcp_port = srv.start()
+    thread = threading.Thread(target=loop, daemon=True)
+    clients = [threading.Thread(target=client, args=(unit_id,), daemon=True) for unit_id in (1, 2)]
+    try:
+        clients[0].start()
+        thread.start()
+        wait_writes(port, 1)
+        clients[1].start()
+        wait_queued(worker, 1)
+        start = time.monotonic()
+        if ctrl_c:
+            interrupted.set()
+        else:
+            worker.stop()
+        for t in (thread, *clients):
+            t.join(10.0)
+        assert time.monotonic() - start < 5.0
+        assert not thread.is_alive()
+        assert len(raised) == ctrl_c
+        client(3)
+        assert results == {1: 0x0B, 2: 0x0A, 3: 0x0A}
+        assert [frame[0] for _, frame in port.writes] == [1]
+    finally:
+        worker.stop()
+        srv.stop()
+
+
+def test_tcp2rtu_stop_lets_the_slave_answer() -> None:
+    """A slave that answers just after the stop is asked: its client gets the response."""
+    pytest.importorskip('serial')
+    from pyModbusTCP.tools import tcp_to_rtu_gw
+
+    class Port(SilentSerial):
+        """The slave answers once the stop is asked."""
+        answer = rtu_frame(1, bytes.fromhex('03021234'))
+
+        def read(self, size: int = 1) -> bytes:
+            if not worker._stop_asked:
+                worker.stop()
+                return b''
+            data, self.answer = self.answer[:size], self.answer[size:]
+            return data
+
+    worker = tcp_to_rtu_gw.TcpToRtuWorker(Port(), timeout=60.0)  # type: ignore[arg-type]
+    response = worker._transaction(rtu_frame(1, bytes.fromhex('0300000001')))
+    assert response == rtu_frame(1, bytes.fromhex('03021234'))
+
+
+def test_tcp2rtu_stop_during_the_silence_after_a_broadcast(caplog: pytest.LogCaptureFixture) -> None:
+    """The stop doesn't wait for the silence of the bus after a broadcast (up to 10 s), and nothing is written before
+    its end: the waiting broadcasts are dropped, with a log (their clients already have a normal response)."""
+    pytest.importorskip('serial')
+    from pyModbusTCP.tools import tcp_to_rtu_gw
+    port = TimedSerial()
+    worker = tcp_to_rtu_gw.TcpToRtuWorker(port, allow_broadcast=True, broadcast_delay=10.0)  # type: ignore[arg-type]
+    thread = threading.Thread(target=worker.loop, daemon=True)
+    srv = ModbusServer(host='127.0.0.1', port=0, no_block=True, functions={}, fallback=worker.relay_request)
+    _, tcp_port = srv.start()
+    try:
+        with ModbusClient('127.0.0.1', tcp_port) as c, caplog.at_level(logging.WARNING, logger='mbtcp-tcp2rtu'):
+            for value in range(3):
+                assert c.write_single_register(0, value, broadcast=True)
+            wait_queued(worker, 3)
+            thread.start()
+            wait_writes(port, 1)
+            worker.stop()
+            thread.join(5.0)
+        assert not thread.is_alive()
+        assert len(port.writes) == 1
+        assert [r.getMessage() for r in caplog.records] == [
+            'Stop: 1 broadcast waiting for the end of the silence of the bus, dropped',
+            'Stop: 1 broadcast(s) still waiting for the bus, dropped']
+    finally:
+        worker.stop()
+        srv.stop()
 
 
 def test_tcp2rtu_worker_not_responding() -> None:
@@ -2184,6 +2301,47 @@ def test_rtu2tcp_client_never_closed_while_the_relay_uses_it() -> None:
     worker._relay_thread.join(5.0)
     assert not worker.relay_running
     assert worker.close_client() is True and client.closed == 1
+
+
+def test_rtu2tcp_stop_with_a_silent_server(monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
+    """The stop waits for the relay thread for STOP_DELAY at most, not for the timeout of each waiting broadcast: the
+    ones not sent are dropped, with a log, and never sent later by the relay thread."""
+    pytest.importorskip('serial')
+    from pyModbusTCP.tools import _rtu, rtu_to_tcp_gw
+    monkeypatch.setattr(rtu_to_tcp_gw, 'STOP_DELAY', 0.2)
+    started, release = threading.Event(), threading.Event()
+    sent: list[bytes] = []
+
+    class BlockedClient:
+        timeout = 60.0
+
+        def custom_request(self, pdu: bytes) -> bytes:
+            sent.append(pdu)
+            started.set()
+            release.wait(20.0)
+            return pdu
+
+    worker = rtu_to_tcp_gw.RtuToTcpWorker(
+        SilentSerial(), BlockedClient(), slave_address=30, allow_broadcast=True)  # type: ignore[arg-type]
+    worker.request = _rtu.ModbusRTUFrame(rtu_frame(0, bytes.fromhex('0600010001')))
+    try:
+        worker.handle_request()
+        assert started.wait(5.0)
+        worker.handle_request()
+        worker.handle_request()
+        worker.stop()
+        start = time.monotonic()
+        with caplog.at_level(logging.WARNING, logger='mbtcp-rtu2tcp'):
+            worker.run()
+        assert time.monotonic() - start < 5.0
+        assert [r.getMessage() for r in caplog.records] == [
+            'Stop: 2 broadcast(s) still waiting for the server, dropped']
+    finally:
+        release.set()
+    assert worker._relay_thread is not None
+    worker._relay_thread.join(5.0)
+    assert not worker.relay_running
+    assert len(sent) == 1
 
 
 def test_rtu2tcp_failed_requests_log(server: tuple[ModbusServer, int], caplog: pytest.LogCaptureFixture) -> None:

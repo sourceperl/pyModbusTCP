@@ -61,6 +61,11 @@ if sys.platform != 'win32':
 
 # delay between two attempts to reopen a lost serial port (seconds)
 RECONNECT_DELAY = 1.0
+# max time between two checks of the stop flag of a gateway, while it waits for something (seconds)
+STOP_POLL_DELAY = 0.5
+# once the stop is asked, max time that a gateway gives to the exchange in progress (seconds), however long its timeout:
+# less than the delay before a SIGKILL (10 s for docker stop, 90 s for systemd)
+STOP_DELAY = 5.0
 # max size of a modbus RTU frame (spec)
 MAX_RTU_FRAME = 256
 # min size of a RTU frame: slave address, function code, CRC16 (a request like "read exception status", 0x07); a
@@ -69,8 +74,8 @@ MIN_RTU_FRAME = 4
 # BROADCAST_ADDRESS (0), MAX_SLAVE_ADDRESS (247) and MIN_EOF_DELAY: from _common (without pyserial, for the argparse
 # types and the help of the options)
 __all__ = ['BROADCAST_ADDRESS', 'MAX_RTU_FRAME', 'MAX_SLAVE_ADDRESS', 'MIN_EOF_DELAY', 'MIN_RTU_FRAME',
-           'RECONNECT_DELAY', 'SERIAL_IO_ERRORS', 'ModbusRTUFrame', 'SerialLink', 'hexdump', 'open_serial',
-           'request_size_ok', 'response_matches', 't35']
+           'RECONNECT_DELAY', 'SERIAL_IO_ERRORS', 'STOP_DELAY', 'STOP_POLL_DELAY', 'ModbusRTUFrame', 'SerialLink',
+           'hexdump', 'open_serial', 'request_size_ok', 'response_matches', 't35']
 
 
 def hexdump(data: bytes) -> str:
