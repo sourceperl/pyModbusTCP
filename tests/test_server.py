@@ -1477,10 +1477,11 @@ class TestStopFromSignalHandler(unittest.TestCase):
         self.assertEqual(res.returncode, 0, res.stderr)
 
     def _start_interrupted(self, line_index: int, interrupt: Callable[[ModbusServer], None],
-                           ) -> tuple[ModbusServer, int, list[BaseException]]:
+                           stop: bool = False) -> tuple[ModbusServer, int, list[BaseException]]:
         """Call start(), and interrupt() just before its line number line_index (in the order of the execution), like a
         signal handler.
 
+        :param stop: call stop() after start(), in the same thread
         :returns: the server, the number of lines of start() run, the exception raised by start() (if any)
         """
         server = ModbusServer(host='127.0.0.1', port=0, no_block=True)
@@ -1505,12 +1506,15 @@ class TestStopFromSignalHandler(unittest.TestCase):
                 errors.append(e)
             finally:
                 sys.settrace(None)
+            if stop:
+                server.stop()
 
         # a daemon thread: a deadlock fails the test, it doesn't block the others
         thread = threading.Thread(target=run, daemon=True)
         thread.start()
         thread.join(10.0)
-        self.assertFalse(thread.is_alive(), f'start() blocked, interrupted before its line {line_index}')
+        self.assertFalse(thread.is_alive(), f'start() or stop() blocked, start() interrupted before its line '
+                                            f'{line_index}')
         return server, lines, errors
 
     def test_stop_during_start(self) -> None:
@@ -1535,7 +1539,12 @@ class TestStopFromSignalHandler(unittest.TestCase):
         self.assertGreater(index, 20)
 
     def test_keyboard_interrupt_during_start(self) -> None:
-        """Ctrl-C between any 2 lines of start(): the stop() of the program after it never blocks."""
+        """Ctrl-C between any 2 lines of start(): the stop() of the program after it never blocks.
+
+        stop() is called by the interrupted thread, like in a program (Ctrl-C is raised in the main thread). Not by
+        another thread: the trace function can raise where a real signal can't, like between the end of a with block
+        and the release of its lock. The interrupted thread then keeps the lock (reentrant for it only).
+        """
         def ctrl_c(_srv: ModbusServer) -> None:
             raise KeyboardInterrupt
 
@@ -1543,14 +1552,10 @@ class TestStopFromSignalHandler(unittest.TestCase):
         while interrupted:
             index += 1
             with self.subTest(line=index):
-                server, lines, errors = self._start_interrupted(index, ctrl_c)
+                server, lines, errors = self._start_interrupted(index, ctrl_c, stop=True)
                 # after the last line of start(): no interruption, the end of the test
                 interrupted = lines > index
                 self.assertEqual([type(e) for e in errors], [KeyboardInterrupt] if interrupted else [])
-                stopper = threading.Thread(target=server.stop, daemon=True)
-                stopper.start()
-                stopper.join(10.0)
-                self.assertFalse(stopper.is_alive(), 'stop() blocked')
                 self.assertFalse(server.is_running)
         self.assertGreater(index, 20)
 
