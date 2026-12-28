@@ -72,7 +72,9 @@ class _CheckedTransaction(Transaction):
 class StoreWrapper(DataStore):
     """Base class of the wrappers: override check() to refuse some accesses of the clients.
 
-    The other attributes of the wrapped store (like MemoryStore.map()) are available on the wrapper.
+    The other attributes of the wrapped store (like MemoryStore.map()) are available on the wrapper, and its settings
+    (its properties, like MemoryStore.lock_timeout) can be set on the wrapper: they are set on the wrapped store,
+    with its checks. A subclass that needs an attribute with the name of one of them declares it in its class.
     """
 
     def __init__(self, store: DataStore) -> None:
@@ -88,6 +90,24 @@ class StoreWrapper(DataStore):
         if name == 'store':
             raise AttributeError(name)
         return getattr(self.store, name)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        # a setting of the wrapped store: set there. An attribute of the wrapper with this name would hide it, the store
+        # would keep its value without any error
+        if self._is_store_setting(name):
+            setattr(self.store, name, value)
+        else:
+            super().__setattr__(name, value)
+
+    def _is_store_setting(self, name: str) -> bool:
+        """True if name is a property of the wrapped store (under every wrapper), not declared by this wrapper."""
+        # vars(): nothing is wrapped yet at the start of the constructor
+        store = vars(self).get('store')
+        if store is None or hasattr(type(self), name):
+            return False
+        while isinstance(store, StoreWrapper):
+            store = store.store
+        return isinstance(getattr(type(store), name, None), property)
 
     def check(self, ctx: RequestContext, access: Access, space: Space, address: int, count: int) -> None:
         """Check an access of a client request: raise a ModbusException to refuse it (default: allowed)."""

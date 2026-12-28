@@ -23,6 +23,7 @@ from pyModbusTCP.server import (
     AccessControl,
     ChangeEvent,
     ClientInfo,
+    DataStore,
     Guard,
     IllegalDataAddress,
     IllegalFunction,
@@ -683,6 +684,56 @@ def _in_transaction(store: MemoryStore, action: Any) -> Any:
 
 
 class TestWrappers(unittest.TestCase):
+    def test_store_settings(self) -> None:
+        """A setting of the store set on a wrapper is set on the store, through several wrappers (it was ignored)."""
+        settings = {'lock_timeout': 0.2, 'slow_transaction': 3.0, 'notify_queue_size': 5, 'notify_queue_values': 7}
+        # every setting of the store: a new one must be tested here
+        self.assertEqual(set(settings), {name for name, attr in vars(MemoryStore).items()
+                                         if isinstance(attr, property) and attr.fset is not None})
+        memory = MemoryStore(10)
+        for wrapper in (ReadOnly(memory), AccessControl(Guard(ReadOnly(memory), lambda *_: True))):
+            for name, value in settings.items():
+                with self.subTest(wrapper=wrapper, name=name):
+                    default = getattr(MemoryStore(0), name)
+                    setattr(memory, name, default)
+                    setattr(wrapper, name, value)
+                    self.assertEqual(getattr(memory, name), value)
+                    self.assertEqual(getattr(wrapper, name), value)
+                    self.assertNotIn(name, vars(wrapper))
+                    # with the checks of the store
+                    with self.assertRaises(ValueError):
+                        setattr(wrapper, name, -3)
+                    self.assertEqual(getattr(memory, name), value)
+
+    def test_own_attributes(self) -> None:
+        """The attributes of a wrapper stay its own: the ones of its constructor, and the ones that its class declares
+        with the name of a setting of the store."""
+        class Counter(StoreWrapper):
+            slow_transaction = 0.0
+
+            def __init__(self, store: DataStore) -> None:
+                self.name = 'set before the wrapped store'
+                super().__init__(store)
+                self.accesses = 0
+                self.slow_transaction = 9.0
+
+            def check(self, ctx: RequestContext, access: Access, space: Space, address: int, count: int) -> None:
+                self.accesses += 1
+
+        memory = MemoryStore(10)
+        inner = Counter(memory)
+        outer = Counter(inner)
+        inner.accesses = 5
+        with outer.transaction(client_ctx()) as tx:
+            tx.read(H, 0)
+        self.assertEqual((outer.accesses, inner.accesses), (1, 6))
+        self.assertEqual((outer.slow_transaction, memory.slow_transaction), (9.0, 1.0))
+        # the wrapped store can be replaced
+        other = MemoryStore(10)
+        inner.store = other
+        outer.lock_timeout = 0.1
+        self.assertEqual((other.lock_timeout, memory.lock_timeout), (0.1, 0.5))
+
     def test_read_only(self) -> None:
         store = ReadOnly(MemoryStore(16), spaces=[C])
         with store.transaction(client_ctx()) as tx:

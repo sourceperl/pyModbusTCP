@@ -284,6 +284,8 @@ A wrapper is a store stacked on another one, that checks each access of a client
   ``True`` to allow an access, ``False`` to refuse it ("illegal data address"), or raises a
   :class:`~pyModbusTCP.server.ModbusException` for another code. Any other result (like ``None``, a forgotten
   ``return``) refuses the access too ("illegal data address").
+- The settings of the wrapped store can be set on the wrapper (``store.lock_timeout = 0.2``): they apply to the
+  ``MemoryStore`` under it.
 - Derive :class:`~pyModbusTCP.server.StoreWrapper` and override its ``check()`` method for other rules.
 
 Test ``access`` like ``space``, with the enum: ``access is Access.WRITE``. ``Access`` is a ``str`` too
