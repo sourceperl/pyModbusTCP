@@ -16,6 +16,7 @@ import time
 import unittest
 import warnings
 from collections.abc import Callable, Iterable
+from types import FrameType
 from typing import Any, ClassVar, cast
 from unittest import mock
 
@@ -1474,6 +1475,84 @@ class TestStopFromSignalHandler(unittest.TestCase):
         except subprocess.TimeoutExpired:
             self.fail('stop() called from a signal handler deadlocks')
         self.assertEqual(res.returncode, 0, res.stderr)
+
+    def _start_interrupted(self, line_index: int, interrupt: Callable[[ModbusServer], None],
+                           ) -> tuple[ModbusServer, int, list[BaseException]]:
+        """Call start(), and interrupt() just before its line number line_index (in the order of the execution), like a
+        signal handler.
+
+        :returns: the server, the number of lines of start() run, the exception raised by start() (if any)
+        """
+        server = ModbusServer(host='127.0.0.1', port=0, no_block=True)
+        lines = 0
+        errors: list[BaseException] = []
+
+        def trace(frame: FrameType, event: str, _arg: Any) -> Any:
+            nonlocal lines
+            if frame.f_code not in (ModbusServer.start.__code__, ModbusServer._start_thread.__code__):
+                return None
+            if event == 'line':
+                lines += 1
+                if lines == line_index + 1:
+                    interrupt(server)
+            return trace
+
+        def run() -> None:
+            sys.settrace(trace)
+            try:
+                server.start()
+            except BaseException as e:  # noqa: BLE001
+                errors.append(e)
+            finally:
+                sys.settrace(None)
+
+        # a daemon thread: a deadlock fails the test, it doesn't block the others
+        thread = threading.Thread(target=run, daemon=True)
+        thread.start()
+        thread.join(10.0)
+        self.assertFalse(thread.is_alive(), f'start() blocked, interrupted before its line {line_index}')
+        return server, lines, errors
+
+    def test_stop_during_start(self) -> None:
+        """stop() called by a signal handler between any 2 lines of start(): never lost, never a deadlock."""
+        # line 0 (the first one) is a stop() before the start
+        index, lines = 1, 2
+        while index < lines:
+            with self.subTest(line=index):
+                server, lines, errors = self._start_interrupted(index, lambda srv: srv.stop())
+                self.assertEqual(errors, [])
+                self.assertFalse(server.is_running)
+                # a clean state: the server can be started again, and it is not stopped by the previous stop()
+                host, port = server.start()
+                try:
+                    self.assertTrue(server.is_running)
+                    with ModbusClient(host, port) as client:
+                        self.assertEqual(client.read_coils(0), [False])
+                finally:
+                    server.stop()
+                self.assertFalse(server.is_running)
+            index += 1
+        self.assertGreater(index, 20)
+
+    def test_keyboard_interrupt_during_start(self) -> None:
+        """Ctrl-C between any 2 lines of start(): the stop() of the program after it never blocks."""
+        def ctrl_c(_srv: ModbusServer) -> None:
+            raise KeyboardInterrupt
+
+        index, interrupted = 0, True
+        while interrupted:
+            index += 1
+            with self.subTest(line=index):
+                server, lines, errors = self._start_interrupted(index, ctrl_c)
+                # after the last line of start(): no interruption, the end of the test
+                interrupted = lines > index
+                self.assertEqual([type(e) for e in errors], [KeyboardInterrupt] if interrupted else [])
+                stopper = threading.Thread(target=server.stop, daemon=True)
+                stopper.start()
+                stopper.join(10.0)
+                self.assertFalse(stopper.is_alive(), 'stop() blocked')
+                self.assertFalse(server.is_running)
+        self.assertGreater(index, 20)
 
 
 """Tests for the ModbusServer `ipv6` option."""

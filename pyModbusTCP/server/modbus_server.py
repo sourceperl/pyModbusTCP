@@ -178,6 +178,9 @@ class ModbusServer:
         # ensure atomic start and stop operations, and a setting change never lost by a concurrent start()
         # (reentrant: stop() may be called from a signal handler running in the thread that is inside start())
         self._start_stop_lock = RLock()
+        # a stop() that interrupts start() in its own thread is not lost: stop() changes this token (a new object at
+        # each call), start() stops the server at its end if the token is not the one of its beginning
+        self._stop_token = object()
         # errors of user code (function handler, fallback, store wrapper): one message per 10 s at most, a client
         # that triggers the same bug in a loop can't flood the log
         self._handler_error_log = LogThrottle(logger, level=logging.ERROR)
@@ -552,10 +555,15 @@ class ModbusServer:
         This function will block (or not if no_block flag is set).
         With port=0, the port chosen by the OS is available through the returned tuple.
 
+        If stop() is called during the start (by a signal handler), the server is stopped as soon as it is started:
+        start() returns normally, and is_running is False.
+
         :return: A tuple containing the bound host string and port integer.
         :rtype: Tuple[str, int]
         :raises NetworkError: if the server is already running, or can't listen (port already in use, bad host...)
         """
+        # before anything else: a stop() called from here on is seen at the end
+        stop_token = self._stop_token
         with self._start_stop_lock:
             # do nothing if server is already running
             if self.is_running:
@@ -596,25 +604,31 @@ class ModbusServer:
             logger.info('Listening on %s:%d', *tcp_server.server_address[:2])
             if self._allowed_networks == ():
                 logger.warning('allowed_hosts is an empty list: every connection will be refused')
-            self._tcp_server = tcp_server
-
-            # start the request processing service
-            srv_thread = Thread(target=self._serve, args=(tcp_server,), daemon=True)
-            self._srv_thread = srv_thread
-            try:
-                self._srv_thread.start()
-            except BaseException:
-                # unable to start thread
-                tcp_server.server_close()
-                self._tcp_server = None
-                self._srv_thread = None
-                raise
+            srv_thread = self._start_thread(tcp_server)
+            # stop() was called during the start (see stop()): the thread runs now, the server can be stopped
+            if self._stop_token is not stop_token:
+                self.stop()
         # block here if we are not in no_block mode
         if not self.no_block:
             srv_thread.join()
         # return current bindings to client
         host, port = tcp_server.server_address[:2]
         return str(host), int(port)
+
+    def _start_thread(self, tcp_server: CustomThreadingTCPServer) -> Thread:
+        """Start the request processing service (under the start/stop lock)."""
+        srv_thread = Thread(target=self._serve, args=(tcp_server,), daemon=True)
+        try:
+            self._tcp_server = tcp_server
+            self._srv_thread = srv_thread
+            srv_thread.start()
+        except BaseException:
+            # unable to start thread (or a KeyboardInterrupt before its start)
+            tcp_server.server_close()
+            self._tcp_server = None
+            self._srv_thread = None
+            raise
+        return srv_thread
 
     def wait(self, timeout: float | None = None) -> None:
         """Wait for the server thread to finish (useful in non-blocking mode)."""
@@ -628,14 +642,23 @@ class ModbusServer:
         The requests being processed end first: once stop() returns, no client writes in the data store anymore. A
         request that takes more than 2 s (a slow function handler, or one that calls stop() itself) is not waited for:
         a warning is logged, and it can still write after stop().
+
+        It can be called from a signal handler. If the signal interrupts start(), stop() returns at once, and start()
+        stops the server as soon as it is started (after the name resolution of host, which can't be interrupted).
         """
+        # first, for the start() that this call may interrupt
+        self._stop_token = object()
         with self._start_stop_lock:
-            # send a shutdown request to TCP server (tell the serve_forever() loop to stop and wait until it does)
             tcp_server = self._tcp_server
+            srv_thread = self._srv_thread
+            if tcp_server is not None and (srv_thread is None or srv_thread.ident is None):
+                # start() is interrupted before its server thread runs (this lock is reentrant): a shutdown() would wait
+                # for this thread forever, start() does it
+                return
+            # send a shutdown request to TCP server (tell the serve_forever() loop to stop and wait until it does)
             if tcp_server is not None:
                 tcp_server.shutdown()
             # wait for the server thread: a start() right after stop() must find a clean state
-            srv_thread = self._srv_thread
             if srv_thread is not None and srv_thread is not current_thread():
                 srv_thread.join()
             self._srv_thread = None

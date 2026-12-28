@@ -174,10 +174,22 @@ def serve(server: ModbusServer) -> int:
     SIGTERM (systemd, docker stop, kill...) stops the server cleanly, like Ctrl-C, like for the gateways: its previous
     handler is restored on return, and serve() can run in another thread than the main one (no handler set there).
     """
-    with stop_on_sigterm(server.stop, logger):
+    stop_asked = False
+
+    def stop() -> None:
+        nonlocal stop_asked
+        stop_asked = True
+        server.stop()
+
+    # start() returns once the server runs, wait() blocks: a SIGTERM just before start() is seen between them
+    server.no_block = True
+    with stop_on_sigterm(stop, logger):
         try:
-            # blocking call, returns when the server is stopped
             server.start()
+            if stop_asked:
+                server.stop()
+            # returns when the server is stopped
+            server.wait()
         except ModbusServer.NetworkError as e:
             # the message gives the address, the reason and the way out (see listen_error_text())
             logger.critical('%s', e)

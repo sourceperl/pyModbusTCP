@@ -494,6 +494,30 @@ def test_server_serve_sigterm_handler() -> None:
     assert signal.getsignal(signal.SIGTERM) == previous
 
 
+@pytest.mark.skipif(os.name == 'nt', reason='SIGTERM is not a catchable signal on Windows')
+@pytest.mark.parametrize('before_start', [True, False])
+def test_server_serve_sigterm_during_start(before_start: bool) -> None:
+    """A SIGTERM just before start(), or during it (like a slow name resolution), stops mbtcp-server."""
+    code = (
+        'import os, signal, sys\n'
+        'from pyModbusTCP.server import ModbusServer\n'
+        'from pyModbusTCP.tools import server as server_tool\n'
+        'class Server(ModbusServer):\n'
+        '    def start(self):\n'
+        '        if BEFORE:\n'
+        '            os.kill(os.getpid(), signal.SIGTERM)\n'
+        '        return super().start()\n'
+        '    def _check_listen_settings(self):\n'
+        '        if not BEFORE:\n'
+        '            os.kill(os.getpid(), signal.SIGTERM)\n'
+        '        super()._check_listen_settings()\n'
+        'sys.exit(server_tool.serve(Server("127.0.0.1", 0)))\n'
+    ).replace('BEFORE', str(before_start))
+    # in a subprocess: a lost signal is a test failure (timeout), not a hanging test suite
+    res = subprocess.run([sys.executable, '-c', code], check=False, timeout=15, capture_output=True, text=True)
+    assert res.returncode == 0, res.stderr
+
+
 @pytest.mark.parametrize('args, error', [
     (['--max-connections', '0'], '--max-connections'),
     (['--max-connections', '-1'], '--max-connections'),
