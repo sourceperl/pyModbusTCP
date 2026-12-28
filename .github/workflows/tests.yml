@@ -37,7 +37,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
+        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14", "3.15"]
         os: [ubuntu-latest, windows-latest]
 
     steps:
@@ -73,7 +73,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.10", "3.14"]
+        python-version: ["3.10", "3.15"]
         os: [ubuntu-latest, windows-latest]
     defaults:
       run:
@@ -95,9 +95,9 @@ jobs:
         # and pip of requirements/build.txt, plus twine for tools/build_dist.sh)
         python -m pip install -r requirements/dev.txt
         python -m pip install --no-build-isolation ".[serial]"
-        # lint and type check: here only (4 runs), not in each of the 10 runs of the job tests
+        # lint and type check: here only (4 runs), not in each of the 12 runs of the job tests
         # any error stops the build (the same checks as tools/code_audit.sh)
-        # flake8: on Python 3.11 and later only, the releases of its marker in requirements/ci.txt (on 3.14 here, the
+        # flake8: on Python 3.11 and later only, the releases of its marker in requirements/ci.txt (on 3.15 here, the
         # same code as on 3.10); a flake8 missing on 3.11+ is an error (command not found), never a skipped lint
         if python -c 'import sys; sys.exit(sys.version_info < (3, 11))'; then
           flake8 . --count --max-complexity=10 --max-line-length=120 --statistics --extend-exclude=build/,docs/

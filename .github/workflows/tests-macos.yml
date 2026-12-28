@@ -53,20 +53,20 @@ jobs:
         python -m pytest
 
     # the newest Python even if the tests failed on the oldest one: both results in one run
-    - name: Set up Python 3.14
+    - name: Set up Python 3.15
       if: ${{ !cancelled() }}
       id: newest
       uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
       with:
-        python-version: "3.14"
-    - name: Test with pytest (Python 3.14)
+        python-version: "3.15"
+    - name: Test with pytest (Python 3.15)
       if: ${{ !cancelled() && steps.newest.outcome == 'success' }}
       id: tests
       run: |
         python -m pip install -r requirements/dev.txt
         python -m pip install --no-build-isolation ".[serial]"
         python -m pytest
-    - name: Type check, build and check the two packages (Python 3.14)
+    - name: Type check, build and check the two packages (Python 3.15)
       if: ${{ !cancelled() && steps.tests.outcome == 'success' }}
       run: |
         # mypy: the code of macOS (sys.platform); the linters run in tests.yml only, their result is the same here
