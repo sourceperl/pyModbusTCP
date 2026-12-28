@@ -192,6 +192,13 @@ sending side of its connection before the response is taken for a client that le
 With N client hosts that send requests at the same time, each one gets 1/N of the serial line: many hosts can
 still slow down the others. As for the server, `--allow` and the firewall are the real protections.
 
+### Serial port shared with another program
+
+The gateways, `mbtcp-rtu-scan` and `mbtcp-client --serial` open their serial port in exclusive mode: two masters on one
+line would mix their frames. On Windows, the system refuses any second program. On Linux and macOS, it is an advisory
+lock (`flock`): a program that doesn't take it can still open the port and write on the line. Use the permissions of the
+device (its group, like `dialout`) to choose who can.
+
 ### RTU to TCP gateway (`mbtcp-rtu2tcp`)
 
 A request of a standard function (the same list as `mbtcp-tcp2rtu`) must have exactly the size of its fields, with

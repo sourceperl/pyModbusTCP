@@ -31,6 +31,7 @@ from ._rtu import (
     SERIAL_IO_ERRORS,
     ModbusRTUFrame,
     hexdump,
+    open_serial,
     response_matches,
     t35,
 )
@@ -184,8 +185,8 @@ def open_rtu_client(args: argparse.Namespace) -> RTUClient:
     :raises ValueError: a RS-485 mode refused by the serial driver
     :raises OSError: a serial port that can't be opened (pyserial's SerialException)
     """
-    port = Serial(port=args.serial, baudrate=args.baudrate, bytesize=8, parity=PARITIES[args.parity],
-                  stopbits=args.stopbits)
+    port = open_serial(args.serial, baudrate=args.baudrate, bytesize=8, parity=PARITIES[args.parity],
+                       stopbits=args.stopbits)
     try:
         setup_rs485(port, args)
         return RTUClient(port, args.unit_id, args.timeout, args.eof, echo=args.echo)

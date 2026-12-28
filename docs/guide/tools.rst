@@ -256,7 +256,18 @@ the levels used, with ``(driver)`` for a level kept from the driver.
 ``mbtcp-rtu-scan`` has the same options. The mode is applied again when a lost port is reopened (gateways). A driver
 without RS-485 support (a pseudo-terminal, most USB adapters) refuses it at startup: the tool exits with the code 2.
 On Windows, only the default levels and delays are accepted; macOS has no RS-485 mode. Without these options, the
-serial port is opened as before.
+RS-485 mode of the driver is not changed.
+
+A serial port is for one tool at a time
+---------------------------------------
+
+Two masters on the same serial line mix their frames. The gateways, ``mbtcp-rtu-scan`` and ``mbtcp-client --serial``
+open their port for themselves only: with a port already used by one of them, the next one stops with the error "is
+already used by another program" and the exit code 1. A gateway that lost its port (USB adapter unplugged) tries again
+until the port is free.
+
+On Linux and macOS, this is a lock (``flock``) on the device: it doesn't stop a program that never takes this lock. On
+Windows, the system refuses any second program.
 
 Output of mbtcp-client
 ----------------------

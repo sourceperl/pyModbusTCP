@@ -3,10 +3,12 @@
 Needs pyserial, like these tools (pip install "pyModbusTCP[serial]").
 """
 
+import errno
 import logging
 import struct
 import sys
 import time
+from typing import Any
 
 from ._common import (
     BROADCAST_ADDRESS,
@@ -67,13 +69,31 @@ MIN_RTU_FRAME = 4
 # BROADCAST_ADDRESS (0), MAX_SLAVE_ADDRESS (247) and MIN_EOF_DELAY: from _common (without pyserial, for the argparse
 # types and the help of the options)
 __all__ = ['BROADCAST_ADDRESS', 'MAX_RTU_FRAME', 'MAX_SLAVE_ADDRESS', 'MIN_EOF_DELAY', 'MIN_RTU_FRAME',
-           'RECONNECT_DELAY', 'SERIAL_IO_ERRORS', 'ModbusRTUFrame', 'SerialLink', 'hexdump', 'request_size_ok',
-           'response_matches', 't35']
+           'RECONNECT_DELAY', 'SERIAL_IO_ERRORS', 'ModbusRTUFrame', 'SerialLink', 'hexdump', 'open_serial',
+           'request_size_ok', 'response_matches', 't35']
 
 
 def hexdump(data: bytes) -> str:
     """Format a raw frame for logs, like "[8 bytes] 01 03 00 00 00 01 84 0a"."""
     return f"[{len(data)} bytes] {data.hex(' ')}"
+
+
+def open_serial(device: str, **settings: Any) -> Serial:
+    """Open a serial port for this process only: two masters on the same line would mix their frames.
+
+    On Linux and macOS, pyserial takes a lock (flock) on the device before it changes any setting, and takes it again
+    when a lost port is reopened. This lock only stops the programs that take it too (like the tools of this package).
+    On Windows, a serial port is always exclusive.
+
+    :param settings: the arguments of serial.Serial (baudrate, parity...)
+    :raises serialutil.SerialException: the port can't be opened, or another program uses it
+    """
+    try:
+        return Serial(port=device, exclusive=True, **settings)
+    except serialutil.SerialException as e:
+        if e.errno in (errno.EAGAIN, errno.EWOULDBLOCK):
+            raise serialutil.SerialException(e.errno, f'port {device} is already used by another program') from e
+        raise
 
 
 def t35(baudrate: int, bytesize: int, parity: str, stopbits: float) -> float:

@@ -90,6 +90,7 @@ from ._rtu import (
     SERIAL_IO_ERRORS,
     ModbusRTUFrame,
     hexdump,
+    open_serial,
     t35,
 )
 
@@ -444,7 +445,7 @@ def main(argv: list[str] | None = None) -> int:
     setup_logging(args.debug, logger)
     port = None
     try:
-        port = Serial(port=args.device, bytesize=8)
+        port = open_serial(args.device, bytesize=8)
         rs485 = setup_rs485(port, args)
         if rs485 is not None:
             logger.info('RS-485 mode: %s', rs485.text())

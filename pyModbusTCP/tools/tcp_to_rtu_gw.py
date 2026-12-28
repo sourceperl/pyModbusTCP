@@ -303,6 +303,7 @@ from ._rtu import (
     MIN_EOF_DELAY,
     SERIAL_IO_ERRORS,
     hexdump,
+    open_serial,
     request_size_ok,
     response_matches,
 )
@@ -1025,9 +1026,9 @@ def main(argv: list[str] | None = None) -> int:
         # init serial port
         logger.info('Open serial port %s at %d bauds (%d%s%s)',
                     args.device, args.baudrate, args.bytesize, args.parity, args.stopbits)
-        serial_port = Serial(port=args.device, baudrate=args.baudrate, bytesize=args.bytesize,
-                             parity={'N': PARITY_NONE, 'E': PARITY_EVEN, 'O': PARITY_ODD}[args.parity],
-                             stopbits=args.stopbits)
+        serial_port = open_serial(args.device, baudrate=args.baudrate, bytesize=args.bytesize,
+                                  parity={'N': PARITY_NONE, 'E': PARITY_EVEN, 'O': PARITY_ODD}[args.parity],
+                                  stopbits=args.stopbits)
         rs485 = setup_rs485(serial_port, args)
         if rs485 is not None:
             logger.info('RS-485 mode: %s', rs485.text())

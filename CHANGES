@@ -63,6 +63,9 @@ Revision history for pyModbusTCP
     - mbtcp-tcp2rtu refuses a request of a standard function (0x01 to 0x07, 0x0B, 0x0C, 0x0F to 0x11, 0x14 to 0x18,
       0x2B/0x0E) that is not exactly the size of its fields, with exception 0x03 (illegal data value), even with
       "--functions all": it is never written on the serial line.
+    - the serial tools (the gateways, mbtcp-rtu-scan, mbtcp-client --serial) open their port in exclusive mode (flock on
+      Linux and macOS, always the case on Windows): a port already used by another one of them is refused (exit code
+      1), two masters mixed their frames on the line.
     - the short options mean the same thing in every tool: mbtcp-client -b/--byte-order becomes -B/--byte-order,
       mbtcp-rtu-scan -f/--function becomes -F/--function.
     - mbtcp-tcp2rtu gets -6/--ipv6 and --idle-timeout, like mbtcp-server; both refuse an IPv6 -H address without -6.
@@ -321,6 +324,7 @@ Revision history for pyModbusTCP
       link-local addresses.
     - Python 3.10 is not supported any more (breaking, requires-python >= 3.11), Python 3.15 declared (classifier) and
       tested by the CI.
+    - tools: the serial port is opened in exclusive mode (breaking on Linux and macOS).
 
 0.4.0a4 2026-10-28 (pre-release, alpha)
 

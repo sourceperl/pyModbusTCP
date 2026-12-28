@@ -1851,6 +1851,61 @@ def test_gateway_rs485_refused(tool: str, caplog: pytest.LogCaptureFixture) -> N
         os.close(slave_fd)
 
 
+@pytest.fixture
+def pty_device() -> Iterator[str]:
+    """The path of a pseudo-terminal, a serial port for the tools."""
+    pytest.importorskip('serial')
+    if not hasattr(os, 'openpty'):
+        pytest.skip('no pseudo-terminal on this OS')
+    master_fd, slave_fd = os.openpty()
+    try:
+        yield os.ttyname(slave_fd)
+    finally:
+        os.close(master_fd)
+        os.close(slave_fd)
+
+
+@pytest.mark.parametrize(('tool', 'args'), [
+    ('tcp_to_rtu_gw', ['-p', 'PORT', 'DEVICE']),
+    ('rtu_to_tcp_gw', ['DEVICE']),
+    ('rtu_scan', ['-b', '9600', '-a', '1', '-t', '0.05', 'DEVICE']),
+    ('client', ['-t', '0.05', '--serial', 'DEVICE', 'read-holding', '0']),
+])
+def test_serial_port_in_use(tool: str, args: list[str], pty_device: str, caplog: pytest.LogCaptureFixture,
+                            capsys: pytest.CaptureFixture[str]) -> None:
+    """No tool shares a serial port that another one uses: two masters would mix their frames on the line."""
+    import importlib
+
+    from pyModbusTCP.tools import _rtu
+    module = importlib.import_module('pyModbusTCP.tools.' + tool)
+    values = {'DEVICE': pty_device, 'PORT': str(free_port())}
+    with _rtu.open_serial(pty_device):
+        with caplog.at_level(logging.CRITICAL):
+            assert module.main([values.get(arg, arg) for arg in args]) == 1
+        assert 'is already used by another program' in caplog.text + capsys.readouterr().err
+    # free again once closed
+    _rtu.open_serial(pty_device).close()
+
+
+def test_serial_port_locked_again_after_reopen(pty_device: str) -> None:
+    """A gateway that reopens a lost port gets the lock again, or waits while another program uses the port."""
+    from serial import SerialException
+
+    from pyModbusTCP.tools import _rtu
+    link = _rtu.SerialLink(_rtu.open_serial(pty_device), None, logging.getLogger('test'))
+    try:
+        link._close_port()
+        with _rtu.open_serial(pty_device):
+            link._last_reopen_try = -_rtu.RECONNECT_DELAY
+            assert not link._ensure_port_open()
+        link._last_reopen_try = -_rtu.RECONNECT_DELAY
+        assert link._ensure_port_open()
+        with pytest.raises(SerialException, match='already used'):
+            _rtu.open_serial(pty_device)
+    finally:
+        link.serial_port.close()
+
+
 # --- mbtcp-rtu2tcp ---
 
 def rtu_frame(slave: int, pdu: bytes) -> bytes:
@@ -2418,7 +2473,7 @@ def run_rtu_scan(capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyP
     pytest.importorskip('serial')
     from pyModbusTCP.tools import rtu_scan
     port = port or SlavesSerial()
-    monkeypatch.setattr(rtu_scan, 'Serial', lambda **_kwargs: port)
+    monkeypatch.setattr(rtu_scan, 'open_serial', lambda *_args, **_kwargs: port)
     status = rtu_scan.main(args + ['-t', '0.001', 'COM9'])
     return status, capsys.readouterr().out, port
 
@@ -2494,7 +2549,7 @@ def test_client_serial_single_writes(echo: bool, late: bool, extra: list[str], c
     pytest.importorskip('serial')
     from pyModbusTCP.tools import _rtu_client
     port = WritingSlave(echo=echo, late=late)
-    monkeypatch.setattr(_rtu_client, 'Serial', lambda **_kwargs: port)
+    monkeypatch.setattr(_rtu_client, 'open_serial', lambda *_args, **_kwargs: port)
     result = run_client(capsys, ['--serial', 'COM9', '-b', '19200', '--parity', 'E', '-t', '0.2', '-u', '17'] + extra
                         + command)
     assert result[0] == 0, result
@@ -2534,7 +2589,7 @@ def test_client_serial(port: SlavesSerial, args: list[str], status: int, output:
     pytest.importorskip('serial')
     from pyModbusTCP.tools import _rtu_client
     port.baudrate, port.parity = 19200, 'E'
-    monkeypatch.setattr(_rtu_client, 'Serial', lambda **_kwargs: port)
+    monkeypatch.setattr(_rtu_client, 'open_serial', lambda *_args, **_kwargs: port)
     result = run_client(capsys, ['--serial', 'COM9', '-b', '19200', '--parity', 'E', '-t', '0.05'] + args
                         + ['-f', 'plain'])
     assert result[0] == status, result
