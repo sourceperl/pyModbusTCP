@@ -491,6 +491,64 @@ class TestStoreLock(unittest.TestCase):
 
 
 class TestMappedRanges(unittest.TestCase):
+    def test_map_in_a_transaction(self) -> None:
+        """map() in a transaction of the store raises RuntimeError: it waited forever for the lock of its own thread,
+        and every other access to the store with it."""
+        def new_map(store: MemoryStore) -> None:
+            store.map(H, 20, 1, read=lambda address, count, ctx: [7])
+
+        def in_app_transaction(store: MemoryStore) -> None:
+            with store.app.transaction() as tx:
+                tx.write(H, 0, [1])
+                new_map(store)
+
+        def in_client_transaction(store: MemoryStore) -> None:
+            with store.transaction(client_ctx()) as tx:
+                tx.write(H, 0, [1])
+                new_map(store)
+
+        def in_mapped_function(store: MemoryStore) -> None:
+            def read(_address: int, count: int, _ctx: RequestContext | None) -> list[int]:
+                new_map(store)
+                return [0] * count  # pragma: no cover
+
+            store.map(H, 30, 1, read=read)
+            store.app.read(H, 30)
+
+        def run(case: Callable[[MemoryStore], None], store: MemoryStore, errors: list[BaseException]) -> None:
+            try:
+                case(store)
+            except RuntimeError as e:
+                errors.append(e)
+
+        for case in (in_app_transaction, in_client_transaction, in_mapped_function):
+            with self.subTest(case=case.__name__):
+                store = MemoryStore(10)
+                errors: list[BaseException] = []
+                # in a thread: a deadlock fails the test, it doesn't block the others
+                thread = threading.Thread(target=run, args=(case, store, errors), daemon=True)
+                thread.start()
+                thread.join(5.0)
+                self.assertFalse(thread.is_alive(), 'map() blocked by the lock of its own thread')
+                self.assertEqual([str(e) for e in errors], ["map() can't be called in a transaction of the store"])
+                # the transaction is rolled back, nothing is mapped, and the store still works: map() too
+                self.assertEqual(store.app.read(H, 0), [0])
+                with self.assertRaises(IllegalDataAddress):
+                    store.app.read(H, 20)
+                new_map(store)
+                self.assertEqual(store.app.read(H, 20), [7])
+
+    def test_map_in_a_listener_or_another_store(self) -> None:
+        """Out of the transactions of this store, map() is allowed: in a listener (the lock is released), or in a
+        transaction of another store."""
+        store, other = MemoryStore(10), MemoryStore(10)
+        store.subscribe(lambda event: store.map(H, 20, 1, read=lambda address, count, ctx: [7]), app_writes=True)
+        store.app.write(H, 0, [1])
+        self.assertEqual(store.app.read(H, 20), [7])
+        with store.transaction():
+            other.map(H, 20, 1, read=lambda address, count, ctx: [8])
+        self.assertEqual(other.app.read(H, 20), [8])
+
     def test_read_only_mapping(self) -> None:
         store = MemoryStore(0)
         calls: list[tuple[int, int, Any]] = []

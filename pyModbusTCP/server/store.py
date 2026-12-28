@@ -652,6 +652,9 @@ class MemoryStore(DataStore):
         The functions run in the transaction (with the lock of the store): keep them fast. A mapped range can be
         beyond the size of its space (MemoryStore(size=0) for a store with mapped ranges only).
 
+        Not in a transaction of this store (so not in a mapped function or a check of Guard either): map the ranges
+        before the server starts, or between two transactions.
+
         :param space: the data space
         :param address: first address of the range
         :param count: number of addresses
@@ -662,8 +665,12 @@ class MemoryStore(DataStore):
             fails afterwards: only the values in memory are restored.
         :raises ValueError: if the range overlaps another mapped range, or is out of 0 to 65535
         :raises TypeError: if space is not a Space (like a text, 'coils')
+        :raises RuntimeError: if this thread is in a transaction of the store
         """
         space = _checked_space(space)
+        if getattr(self._local, 'tx', None) is not None:
+            # this thread holds the lock (not reentrant): to wait for it here would block the whole store forever
+            raise RuntimeError("map() can't be called in a transaction of the store")
         if address < 0 or count < 1 or address + count > 0x10000:
             raise ValueError('a mapped range must be in the 0 to 65535 address range')
         new = _Mapping(address, count, read, write)

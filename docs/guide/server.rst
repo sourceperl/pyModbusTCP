@@ -227,7 +227,8 @@ values, ctx)`` function for a writable range: without it, a write gets an "illeg
 transaction fails afterwards, the store restores the values in memory, not what the ``write`` function did. A mapped
 range can be beyond the size of its space: ``MemoryStore(0)`` is a store with mapped ranges only. A function that
 returns a wrong number of values, or an invalid value, gives a "slave device failure" to the client (and an error in
-the log).
+the log). Call ``map()`` out of the transactions of the store (it raises ``RuntimeError`` in one): not in a mapped
+function, for example.
 
 The functions run in the transaction, with the lock of the whole store: every other request, of every client, waits
 for them. Keep them fast, never wait for a device, a file or the network in them: a device that doesn't answer would
