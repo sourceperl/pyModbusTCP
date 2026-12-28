@@ -153,6 +153,9 @@ Revision history for pyModbusTCP
       block the gateway forever (rare): stop() takes no lock now.
     - ModbusServer.stop(): called by a signal handler during start(), it was lost (the server went on, mbtcp-server too)
       or it blocked forever. The server is now stopped as soon as it is started.
+    - MemoryStore: a transaction opened with an invalid RequestContext (like client=None or function_code=None) kept the
+      lock of the store forever, every other access was blocked. It only raises an error now. The server always gives a
+      valid context: only the code of an application could do it.
     - examples/server_custom_function.py: the limit on the setpoints is removed. It was only in the handler of 0x06:
       0x10 and 0x17 bypassed it (security, if this example was copied).
     - mbtcp-rtu2tcp: a request of a standard function must have exactly the size of its fields, like for mbtcp-tcp2rtu

@@ -376,6 +376,28 @@ class TestStoreLock(unittest.TestCase):
         self.assertTrue(taken.wait(5.0))
         return release, thread
 
+    def test_invalid_context(self) -> None:
+        """A transaction with an invalid context raises an error, and never keeps the lock of the store."""
+        for field, value in (('client', None), ('function_code', None), ('function_code', '3')):
+            with self.subTest(field=field, value=value):
+                store = MemoryStore(10)
+                # through a dict of Any: the type checkers refuse these values
+                invalid: dict[str, Any] = {field: value}
+                ctx = RequestContext(**invalid)
+                with self.assertRaises((AttributeError, TypeError, ValueError)), store.transaction(ctx):
+                    self.fail('no transaction with an invalid context')  # pragma: no cover
+                # in a thread: a lock never released fails the test, it doesn't block the others
+                written = threading.Event()
+
+                def app_write(store: MemoryStore = store, written: threading.Event = written) -> None:
+                    store.app.write(Space.COILS, 0, [True])
+                    written.set()
+
+                threading.Thread(target=app_write, daemon=True).start()
+                self.assertTrue(written.wait(5.0), 'the lock of the store is never released')
+                with store.transaction(client_ctx()) as tx:
+                    self.assertEqual(tx.read(Space.COILS, 0), [True])
+
     def test_no_limit(self) -> None:
         store = MemoryStore(10)
         store.lock_timeout = None

@@ -587,6 +587,8 @@ class MemoryStore(DataStore):
 
         :raises SlaveDeviceBusy: if a client request can't get the lock within lock_timeout
         """
+        # before the lock is taken: an invalid ctx (like client=None) raises here, the lock would never be released
+        locked_by = _lock_holder(ctx)
         timeout = self.lock_timeout
         if ctx is None or timeout is None:
             self._lock.acquire()
@@ -598,7 +600,7 @@ class MemoryStore(DataStore):
                                  'a check that blocks?', timeout=timeout, held=held, holder=holder)
             raise SlaveDeviceBusy()
         self._locked_at = time.monotonic()
-        self._locked_by = _lock_holder(ctx)
+        self._locked_by = locked_by
 
     def _release_lock(self) -> None:
         """Release the lock of the store, log a transaction that held it slow_transaction or more."""
