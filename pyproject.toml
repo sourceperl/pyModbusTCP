@@ -9,7 +9,7 @@ name = "pyModbusTCP"
 dynamic = ["version", "optional-dependencies"]
 description = "A simple Modbus/TCP client and server library for Python"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 authors = [{ name = "Loïc Lefebvre" }]
 license = "MIT"
 license-files = ["LICENSE*"]
@@ -20,7 +20,6 @@ classifiers = [
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3 :: Only",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",

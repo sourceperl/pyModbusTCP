@@ -17,7 +17,7 @@
 # Checks: flake8, mypy, ruff, pytest, pip-audit, or all (default: flake8 mypy ruff).
 # pip-audit looks for the known vulnerabilities (PyPI advisory database) of the packages installed for PYTHON (the
 # editable installs of this checkout excepted) and of every pin of requirements/ and docs/requirements.txt, for every
-# Python release and system (a pin of Python 3.10 only, the docs build): it needs the network, so it's not a default
+# Python release and system (a pin of one Python release or system only, the docs build): it needs the network, so it's not a default
 # check.
 # The summary at the end gives the result of each check (number of issues, tests passed/failed) and its duration.
 # The tools are run as modules of PYTHON (python -m mypy...), never from the PATH: the versions and the installed
@@ -121,26 +121,6 @@ if ! command -v "$PYTHON" >/dev/null 2>&1; then
     exit 1
 fi
 
-# flake8 and pip-audit are never installed on Python 3.10 (their markers in requirements/ci.txt and dev.txt): skipped
-# with a warning, like the CI on 3.10, instead of an error; the code that flake8 checks is the same on every Python
-# release, and pip-audit is run from a newer Python
-if ! "$PYTHON" -c 'import sys; sys.exit(sys.version_info < (3, 11))'; then
-    kept=()
-    for check in "${CHECKS[@]}"; do
-        if [[ "$check" == flake8 || "$check" == pip-audit ]]; then
-            echo "Warning: $check skipped, it needs Python 3.11 or later (requirements/): use -p with a newer" \
-                 "Python" >&2
-        else
-            kept+=("$check")
-        fi
-    done
-    if [[ ${#kept[@]} -eq 0 ]]; then
-        echo "Error: no check left to run" >&2
-        exit 1
-    fi
-    CHECKS=("${kept[@]}")
-fi
-
 # each tool must be a module of PYTHON: stop now with the install command, not with an error in the middle of the report
 missing=()
 for check in "${CHECKS[@]}"; do
@@ -242,8 +222,8 @@ pip_audit_all() {
     echo "\$ python -m pip_audit --skip-editable --progress-spinner off"
     "$PYTHON" -m pip_audit --skip-editable --progress-spinner off || status=1
     # every pin of requirements/ (constraints.txt included) and of docs/requirements.txt, for every Python release and
-    # system (markers not evaluated): a pin that this venv never installs is checked too, like the one of Python 3.10
-    # only (filelock 4.1.0, vulnerable, without a fixed release for 3.10). Each pin as is, without install
+    # system (markers not evaluated): a pin that this venv never installs is checked too, like the one of another
+    # Python release or system. Each pin as is, without install
     # (--disable-pip --no-deps). pip-audit refuses a package twice in one file (constraints.txt pins some per Python
     # release): one file per occurrence of a name
     mkdir -p "$TMP_DIR/pins"

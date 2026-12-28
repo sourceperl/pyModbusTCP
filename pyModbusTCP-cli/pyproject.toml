@@ -13,7 +13,7 @@ name = "pyModbusTCP-cli"
 dynamic = ["version", "dependencies"]
 description = "Command line tools for pyModbusTCP: Modbus/TCP server, client, Modbus TCP/RTU gateways and RTU scanner"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 authors = [{ name = "Loïc Lefebvre" }]
 license = "MIT"
 license-files = ["LICENSE*"]

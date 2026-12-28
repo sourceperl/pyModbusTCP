@@ -425,7 +425,7 @@ def _is_link_local(ip: ipaddress.IPv6Address) -> bool:
     """True for a link-local IPv6 address (fe80::/10), the only ones with a zone id.
 
     Not IPv6Address.is_link_local: it is also True for an IPv4-mapped link-local address (::ffff:169.254.x.y) in some
-    Python releases (3.13, the last security releases of 3.10 and 3.11), False in others (3.12.0 to 3.12.3): such an
+    Python releases (3.13, the last security releases of 3.11), False in others (3.12.0 to 3.12.3): such an
     address is an IPv4 one, it has no zone id, and valid_host() gives the same result on every Python release.
     """
     return ip in _IPV6_LINK_LOCAL

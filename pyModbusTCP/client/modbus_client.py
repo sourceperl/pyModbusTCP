@@ -4,7 +4,7 @@ import math
 import random
 import socket
 from types import TracebackType
-from typing import TYPE_CHECKING, TypeAlias
+from typing import Self, TypeAlias
 
 from ..constants import (
     EXP_DETAILS,
@@ -20,10 +20,6 @@ from . import _errors, _validators
 from ._errors import ModbusExcept, NetworkError
 from ._functions import ClientFunctionsMixin
 from ._transport import ClientTransportMixin
-
-if TYPE_CHECKING:
-    # typing.Self needs Python 3.11: its backport is only used by the type checkers (mypy installs it)
-    from typing_extensions import Self
 
 
 class ModbusClient(ClientFunctionsMixin, ClientTransportMixin):
@@ -115,7 +111,7 @@ class ModbusClient(ClientFunctionsMixin, ClientTransportMixin):
         if hasattr(self, '_sock'):
             self.close()
 
-    def __enter__(self) -> 'Self':
+    def __enter__(self) -> Self:
         """Context manager: the connection is closed on exit (it is opened at first request with auto_open)."""
         return self
 

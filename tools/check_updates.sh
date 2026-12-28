@@ -15,7 +15,7 @@
 #   -h           show this help
 #
 # Checks: each exact pin (==) of requirements/build.txt, ci.txt, dev.txt and docs/requirements.txt against the latest
-# release on PyPI for the oldest Python release it must support (3.10, or the one of its marker python_version >=;
+# release on PyPI for the oldest Python release it must support (3.11, or the one of its marker python_version >=;
 # 3.13 for the docs, like Read the Docs), then the transitive dependencies (requirements/constraints.txt) against a new
 # resolution of tools/update_constraints.sh, made in a copy of the repository.
 # Exit status: 0 everything up to date, 2 updates available, 1 error.
@@ -84,7 +84,7 @@ import sys
 from pip._vendor.packaging.version import Version
 
 days, tmp_dir = sys.argv[1:]
-FILES = {'requirements/build.txt': '3.10', 'requirements/ci.txt': '3.10', 'requirements/dev.txt': '3.10',
+FILES = {'requirements/build.txt': '3.11', 'requirements/ci.txt': '3.11', 'requirements/dev.txt': '3.11',
          'docs/requirements.txt': '3.13'}
 
 
