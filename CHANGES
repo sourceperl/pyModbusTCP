@@ -336,6 +336,10 @@ Revision history for pyModbusTCP
       doesn't respond are logged with a rate limit (one per 10 s, with their count): a port lost for days filled the
       log with a line per second.
     - server: the arguments of subscribe(), Guard(), MemoryStore.map() and default_bit are checked at once (breaking).
+    - tools/server_fuzzing.py: exit status 1 if the server doesn't answer a valid request anymore, a hang included (it
+      was always 0); -n (number of frames), -s (seed, to replay a failure), -b (part of the invalid MBAP headers, 10% by
+      default, there was none); -v logs every frame (it changed nothing); the default port is 502, like
+      the other tools (it was 5020).
 
 0.4.0a4 2026-10-28 (pre-release, alpha)
 

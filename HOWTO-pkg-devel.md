@@ -52,3 +52,14 @@ compromised one to be found and removed. To update, on a branch:
 
 Before a release: `tools/check_updates.sh` and `tools/code_audit.sh -a` (pip-audit: the known vulnerabilities of
 every installed package, transitive dependencies included).
+
+## Fuzz the server
+
+`tools/server_fuzzing.py` sends random frames (a part of them with an invalid MBAP header) to a test server, and checks
+that it still answers. Never against a production server: the random requests write random values.
+
+```bash
+mbtcp-server -p 5020 &
+tools/server_fuzzing.py -p 5020 -n 100000     # exit status 1: the server doesn't answer anymore (crash or hang)
+tools/server_fuzzing.py -p 5020 -s 42 -v      # always the same frames (the seed is logged), each one in the log
+```
