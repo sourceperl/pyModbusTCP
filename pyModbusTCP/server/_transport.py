@@ -14,18 +14,20 @@ from socketserver import BaseRequestHandler, ThreadingTCPServer
 from threading import Lock
 from typing import Any, cast
 
+from .._frame_log import frame_text
 from ._common import (
     HOST_IPV6_PREFIX,
     LogThrottle,
     _IPNetwork,
     client_address_text,
     client_ip,
+    frames_logger,
     host_key,
     is_wildcard_address,
     logger,
 )
 from .errors import Error, NetworkError
-from .session import SessionData
+from .session import ClientInfo, SessionData
 
 
 def ipv6_bind_address(server_address: Any) -> Any:
@@ -443,6 +445,12 @@ class ModbusRequestHandler(BaseRequestHandler):
     # deadline in effect at the end of the last _recv_all() call (see handle())
     _last_deadline: float | None = None
 
+    @staticmethod
+    def _log_frame(client: ClientInfo, frame: bytes, is_tx: bool) -> None:
+        if frames_logger.isEnabledFor(logging.DEBUG):
+            host = f'[{client.address}]' if ':' in client.address else client.address
+            frames_logger.debug(f'({host}:{client.port}) {frame_text(frame, is_tx)}')
+
     def _send_all(self, data: bytes) -> None:
         try:
             self.request.sendall(data)
@@ -546,12 +554,19 @@ class ModbusRequestHandler(BaseRequestHandler):
                 idle_timeout = server.idle_timeout
                 request_timeout = server.request_timeout
                 idle_deadline = None if idle_timeout is None else time.monotonic() + idle_timeout
-                session_data.request.mbap.raw = self._recv_all(7, idle_deadline, 'idle timeout', request_timeout)
+                mbap = self._recv_all(7, idle_deadline, 'idle timeout', request_timeout)
+                try:
+                    session_data.request.mbap.raw = mbap
+                except Error:
+                    # not a Modbus/TCP header: the session is closed, show what was received
+                    self._log_frame(session_data.client, mbap, is_tx=False)
+                    raise
                 # receive pdu from client: the whole request (MBAP header and PDU) must come in request_timeout
                 # from its first byte (a new delay for the PDU would let a client hold a session twice as long)
                 req_deadline = None if request_timeout is None else self._last_deadline
-                session_data.request.pdu.raw = self._recv_all(session_data.request.mbap.length - 1, req_deadline,
-                                                              'request timeout')
+                pdu = self._recv_all(session_data.request.mbap.length - 1, req_deadline, 'request timeout')
+                self._log_frame(session_data.client, mbap + pdu, is_tx=False)
+                session_data.request.pdu.raw = pdu
                 # a whole request: the session is busy (never evicted) until its response is sent; a session evicted
                 # just before (its socket is shut down) never processes it: a write executed without a response
                 if not server.request_started(self.request):
@@ -562,7 +577,9 @@ class ModbusRequestHandler(BaseRequestHandler):
                     # pass the current session data to request engine
                     server.engine(session_data)
                     # send the tx pdu with the last rx mbap (only length field change)
-                    self._send_all(session_data.response.raw)
+                    response = session_data.response.raw
+                    self._send_all(response)
+                    self._log_frame(session_data.client, response, is_tx=True)
                 finally:
                     server.request_ended(self.request)
         except (Error, OSError) as e:

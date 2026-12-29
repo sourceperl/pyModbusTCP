@@ -337,6 +337,12 @@ Revision history for pyModbusTCP
     - mbtcp-client: with -i and -d on a terminal, the table is refreshed in place like without -d, the frames of the
       last request are below it (they were mixed with the tables, one after the other). A line wider than the
       terminal (the table of registers on 80 columns) is cut, it shifted the screen.
+    - client, server: the frames are logged (DEBUG) on their own loggers, pyModbusTCP.client.frames and
+      pyModbusTCP.server.frames (new, the server didn't log them), children of pyModbusTCP.client and
+      pyModbusTCP.server: their level can be set apart.
+    - mbtcp-client: -d shows the frames only (a modbus exception was decoded twice), and an error is given with its
+      cause, with or without -d ("connect error: [Errno 111] Connection refused").
+    - mbtcp-server and mbtcp-tcp2rtu: -d logs the Modbus/TCP frames of the clients too.
     - tools: the frames of the serial line are in uppercase in the logs, like the ones of Modbus/TCP.
     - tools/code_audit.sh: new check pyright, run by default (a second type checker, the one of Pylance in VS Code).
     - gateways: they stop within about 5 s, whatever the timeout -t.

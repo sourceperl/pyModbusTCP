@@ -14,7 +14,7 @@ import time
 from serial import Serial
 
 from ..client import ModbusClient
-from ..client._common import logger
+from ..client._common import frames_logger, logger
 from ..client._errors import ModbusExcept, RequestError
 from ..constants import (
     MB_CRC_ERR,
@@ -148,12 +148,12 @@ class RTUClient(ModbusClient):
             self._on_tx_rx(frame=raw, is_tx=False)
             frame = ModbusRTUFrame(raw)
             if not frame.is_valid:
-                raise RequestError(MB_CRC_ERR, f'bad frame (CRC or size): {hexdump(raw)}')
+                raise RequestError(MB_CRC_ERR, f'bad CRC or size of the frame received: {hexdump(raw)}')
             pdu = frame.pdu
             if (frame.slave_address == self.unit_id and pdu[0] & 0x7f == func_code
                     and response_matches(self._request_pdu, pdu)):
                 break
-            self._debug_msg('frame ignored: not the response of the request')
+            self._frame_msg('frame ignored: not the response of the request')
         if pdu[0] & 0x80:
             raise ModbusExcept(pdu[1])
         if len(pdu) < min_len:
@@ -164,8 +164,12 @@ class RTUClient(ModbusClient):
         if logger.isEnabledFor(logging.DEBUG):
             logger.debug(f'({self.device}:{self.unit_id}) {msg}')
 
+    def _frame_msg(self, msg: str) -> None:
+        if frames_logger.isEnabledFor(logging.DEBUG):
+            frames_logger.debug(f'({self.device}:{self.unit_id}) {msg}')
+
     def _on_tx_rx(self, frame: bytes, is_tx: bool) -> None:
-        self._debug_msg(f'{"Tx" if is_tx else "Rx"} {hexdump(frame)}')
+        self._frame_msg(f'{"Tx" if is_tx else "Rx"} {hexdump(frame)}')
         self.on_tx_rx(frame=frame, is_tx=is_tx)
 
 

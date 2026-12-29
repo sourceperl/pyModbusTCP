@@ -335,7 +335,7 @@ See the :doc:`../examples/client_thread` example for a polling thread.
 Debug
 -----
 
-The client logs every frame sent and received at the ``DEBUG`` level, on the ``pyModbusTCP.client`` logger:
+The client logs every frame sent and received at the ``DEBUG`` level, on the ``pyModbusTCP.client.frames`` logger:
 
 .. code-block:: python
 
@@ -344,15 +344,26 @@ The client logs every frame sent and received at the ``DEBUG`` level, on the ``p
     from pyModbusTCP.client import ModbusClient
 
     logging.basicConfig()
-    logging.getLogger('pyModbusTCP.client').setLevel(logging.DEBUG)
+    logging.getLogger('pyModbusTCP.client.frames').setLevel(logging.DEBUG)
 
     c = ModbusClient(host='localhost', port=502)
     c.read_coils(0)
 
 Each request then shows the MBAP header (in brackets) and the PDU of the frames::
 
-    DEBUG:pyModbusTCP.client:(localhost:502:1) Tx [8F 8A 00 00 00 06 01] 01 00 00 00 01
-    DEBUG:pyModbusTCP.client:(localhost:502:1) Rx [8F 8A 00 00 00 04 01] 01 01 00
+    DEBUG:pyModbusTCP.client.frames:(localhost:502:1) Tx [8F 8A 00 00 00 06 01] 01 00 00 00 01
+    DEBUG:pyModbusTCP.client.frames:(localhost:502:1) Rx [8F 8A 00 00 00 04 01] 01 01 00
+
+The other messages (connection retries, errors, modbus exceptions) are on its parent logger, ``pyModbusTCP.client``. At
+the ``DEBUG`` level, it gives the frames too, unless their logger has its own level:
+
+.. code-block:: python
+
+    # everything but the frames
+    logging.getLogger('pyModbusTCP.client').setLevel(logging.DEBUG)
+    logging.getLogger('pyModbusTCP.client.frames').setLevel(logging.WARNING)
+
+The frames contain the values read and written: check a log before you share it.
 
 The ``mbtcp-client`` :doc:`command line tool <tools>` (option ``-d``) gives the same trace without writing any code.
 

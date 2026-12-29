@@ -565,6 +565,26 @@ client, refused or malformed request) at the ``DEBUG`` level.
     logging.basicConfig(level=logging.INFO)
     logging.getLogger('pyModbusTCP.server').setLevel(logging.DEBUG)
 
+The frames received (Rx) and sent (Tx) are logged at the ``DEBUG`` level on a child logger,
+``pyModbusTCP.server.frames``, with the address of the client, the MBAP header (in brackets) and the PDU::
+
+    DEBUG:pyModbusTCP.server.frames:(192.168.1.20:52318) Rx [8F 8A 00 00 00 06 01] 03 00 00 00 02
+    DEBUG:pyModbusTCP.server.frames:(192.168.1.20:52318) Tx [8F 8A 00 00 00 07 01] 03 04 00 00 00 00
+
+Its level can be set apart, for the frames only or for everything but the frames:
+
+.. code-block:: python
+
+    # the frames only
+    logging.getLogger('pyModbusTCP.server.frames').setLevel(logging.DEBUG)
+
+    # the session events without the frames
+    logging.getLogger('pyModbusTCP.server').setLevel(logging.DEBUG)
+    logging.getLogger('pyModbusTCP.server.frames').setLevel(logging.WARNING)
+
+The frames contain the values read and written, and there are two lines per request, without limit: only log them for a
+diagnosis, and check a log before you share it.
+
 Migrating from DataBank and DataHandler
 ---------------------------------------
 

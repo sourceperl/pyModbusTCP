@@ -7,10 +7,10 @@ import socket
 import struct
 import sys
 import time
-from binascii import hexlify
 from socket import AF_INET, AF_INET6, AF_UNSPEC, IPPROTO_TCP, SOCK_STREAM, TCP_NODELAY
 from typing import TYPE_CHECKING, Any
 
+from .._frame_log import frame_text
 from ..constants import (
     MB_CONNECT_ERR,
     MB_FRAME_ERR,
@@ -23,7 +23,7 @@ from ..constants import (
     MBAP_MIN_LENGTH,
     MBAP_SIZE,
 )
-from ._common import logger
+from ._common import frames_logger, logger
 from ._errors import ModbusExcept, RequestError
 from ._validators import MAX_CONNECT_RETRY_DELAY, host_ip_version
 
@@ -311,7 +311,7 @@ class ClientTransportMixin:
             self._sock.sendall(frame)
         except TimeoutError:
             self.close()
-            raise RequestError(MB_TIMEOUT_ERR, 'timeout error')
+            raise RequestError(MB_TIMEOUT_ERR, 'send timeout')
         except OSError as e:
             self.close()
             # a connection already reset (or closed) by the server: the send fails at once, before the request can
@@ -381,13 +381,13 @@ class ClientTransportMixin:
         remaining = self._deadline - time.monotonic()
         if remaining <= 0:
             self.close()
-            raise RequestError(MB_TIMEOUT_ERR, 'timeout error')
+            raise RequestError(MB_TIMEOUT_ERR, 'no complete response from the server')
         try:
             self._set_sock_timeout(remaining)
             r_buffer = self._sock.recv(size)
         except TimeoutError:
             self.close()
-            raise RequestError(MB_TIMEOUT_ERR, 'timeout error')
+            raise RequestError(MB_TIMEOUT_ERR, 'no complete response from the server')
         except OSError as e:
             self.close()
             # never retryable, even reset before any byte of the response: the server may have executed the request,
@@ -511,12 +511,8 @@ class ClientTransportMixin:
             logger.debug(f'({self.host}:{self.port}:{self.unit_id}) {msg}')
 
     def _on_tx_rx(self, frame: bytes, is_tx: bool) -> None:
-        # format a log message
-        if logger.isEnabledFor(logging.DEBUG):
-            type_s = 'Tx' if is_tx else 'Rx'
-            mbap_s = hexlify(frame[0:7], sep=' ').upper().decode()
-            pdu_s = hexlify(frame[7:], sep=' ').upper().decode()
-            self._debug_msg(f'{type_s} [{mbap_s}] {pdu_s}')
+        if frames_logger.isEnabledFor(logging.DEBUG):
+            frames_logger.debug(f'({self.host}:{self.port}:{self.unit_id}) {frame_text(frame, is_tx)}')
         # notify user
         self.on_tx_rx(frame=frame, is_tx=is_tx)
 

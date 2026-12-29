@@ -295,6 +295,9 @@ the connections of the previous one are fully closed by the system.
   safety nets of the gateways (an unexpected error of the serial worker or of the Modbus/TCP client) and the server
   not reachable of `mbtcp-rtu2tcp`. The exceptions of this server and its answers not received in time are the usual
   life of a network: logged in debug mode only (`-d`), without limit.
+- The frames are logged at the `DEBUG` level only (`-d` of the tools, loggers `pyModbusTCP.client.frames` and
+  `pyModbusTCP.server.frames`), without limit: they contain the values read and written, check a log before you share
+  it.
 - `mbtcp-server --log-changes` logs every change of the clients and never drops one, so its log has no rate limit: a
   client that writes in a loop can fill the disk. Rotate this log with a limit of size (journald, logrotate...), and
   only let the clients that need it write (`--allow`, firewall). A write is answered once its changes are logged: a slow

@@ -1,5 +1,6 @@
 """ Test of pyModbusTCP client-server interaction """
 
+import logging
 import socket
 import time
 import unittest
@@ -135,6 +136,45 @@ class TestClientServer(unittest.TestCase):
             self.assertEqual(self.client.read_holding_registers(0), [value])
             self.assertTrue(self.client.is_open)
             unsubscribe()
+
+    def test_frames_loggers(self) -> None:
+        """The frames have their own loggers, children of the ones of the client and of the server."""
+        self.addCleanup(logging.getLogger('pyModbusTCP.server.frames').setLevel, logging.NOTSET)
+        self.addCleanup(logging.getLogger('pyModbusTCP.client.frames').setLevel, logging.NOTSET)
+        self.server.store.app.holding_registers.write(0, [0xABCD])
+        # the frames only: the same texts for the client and the server, without the exception and the events
+        with self.assertLogs('pyModbusTCP.client.frames', 'DEBUG') as c_logs, \
+                self.assertLogs('pyModbusTCP.server.frames', 'DEBUG') as s_logs:
+            self.assertEqual(self.client.read_holding_registers(0), [0xABCD])
+            self.assertIsNone(self.client.custom_request(b'\x41'))
+            self.client.close()
+            self.server.stop()  # the last response is logged after it's sent: wait for the end of the session
+        c_msgs = [r.getMessage().split(') ') for r in c_logs.records]
+        s_msgs = [r.getMessage().split(') ') for r in s_logs.records]
+        self.assertEqual([text[:2] for _, text in c_msgs], ['Tx', 'Rx', 'Tx', 'Rx'])
+        self.assertEqual([text[:2] for _, text in s_msgs], ['Rx', 'Tx', 'Rx', 'Tx'])
+        self.assertEqual([text[2:] for _, text in c_msgs], [text[2:] for _, text in s_msgs])
+        self.assertTrue(s_msgs[1][1].endswith('00 00 00 05 01] 03 02 AB CD'), s_msgs[1])
+        self.assertRegex(s_msgs[0][0], r'^\(127\.0\.0\.1:\d+$')
+        # everything but the frames
+        _, self.client.port = self.server.start()
+        logging.getLogger('pyModbusTCP.server.frames').setLevel(logging.WARNING)
+        logging.getLogger('pyModbusTCP.client.frames').setLevel(logging.WARNING)
+        with self.assertLogs('pyModbusTCP', 'DEBUG') as logs:
+            self.assertIsNone(self.client.custom_request(b'\x41'))
+        self.assertTrue(any('modbus exception' in line for line in logs.output))
+        self.assertFalse([r.name for r in logs.records if r.name.endswith('.frames')])
+
+    def test_bad_header_frame_log(self) -> None:
+        """A header that is not Modbus/TCP closes the session, it is shown in the frames."""
+        with self.assertLogs('pyModbusTCP.server.frames', 'DEBUG') as logs, \
+                socket.create_connection((self.client.host, self.client.port), 5.0) as sock:
+            sock.sendall(b'GET / HTTP/1.1\r\n')
+            try:
+                self.assertEqual(sock.recv(1), b'')
+            except ConnectionResetError:
+                pass  # data not read by the server
+        self.assertEqual([r.getMessage().split(') ')[1] for r in logs.records], ['Rx [47 45 54 20 2F 20 48]'])
 
     def test_handler_exception(self) -> None:
         """An exception raised by a function handler must not drop the session: SLAVE DEVICE FAILURE."""

@@ -142,8 +142,8 @@ $ mbtcp-rtu2tcp --rs485 --rs485-rts-tx low --rs485-rts-rx high -a 30 /dev/ttyRS4
 
 Add -d (--debug) to log every RTU frame exchanged on the serial line, as a
 hex dump (Rx = master to gateway, Tx = gateway to master), e.g.:
-    DEBUG [mbtcp-rtu2tcp       ] RTU Rx [8 bytes] 1E 03 00 00 00 01 8F 8D (CRC OK)
-    DEBUG [mbtcp-rtu2tcp       ] RTU Tx [7 bytes] 1E 03 02 12 34 4D F6
+    DEBUG [mbtcp-rtu2tcp            ] RTU Rx [8 bytes] 1E 03 00 00 00 01 8F 8D (CRC OK)
+    DEBUG [mbtcp-rtu2tcp            ] RTU Tx [7 bytes] 1E 03 02 12 34 4D F6
 
 See --help for all options.
 """
@@ -588,7 +588,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument('-u', '--unit-id', type=unit_id, default=1, help='server unit id, 0 to 255 (default: 1)')
     parser.add_argument('-t', '--timeout', type=client_timeout, default=1.0,
                         help='server timeout delay in s, less than 3600 (default: 1.0)')
-    parser.add_argument('-d', '--debug', action='store_true', help='debug mode')
+    parser.add_argument('-d', '--debug', action='store_true', help='debug mode: log every frame (RTU, TCP) and event')
     add_rs485_args(parser)
     add_version_arg(parser)
     args = parser.parse_args(argv)

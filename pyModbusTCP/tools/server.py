@@ -163,7 +163,7 @@ def build_parser() -> argparse.ArgumentParser:
                         help='log every change of the coils and holding registers done by the clients (a write of more '
                              f'than {LOG_CHANGES_DETAIL_MAX} values: one line for all its changes). A write is '
                              'answered once logged, and the size of the log has no limit: rotate it')
-    parser.add_argument('-d', '--debug', action='store_true', help='debug mode (log every session event)')
+    parser.add_argument('-d', '--debug', action='store_true', help='debug mode (log every frame and session event)')
     add_version_arg(parser)
     return parser
 

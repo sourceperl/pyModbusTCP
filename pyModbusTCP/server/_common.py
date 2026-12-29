@@ -1,4 +1,4 @@
-""" pyModbusTCP server: shared internals (logger, type aliases, client host key, log throttle). """
+""" pyModbusTCP server: shared internals (loggers, type aliases, client host key, log throttle). """
 
 from __future__ import annotations
 
@@ -12,6 +12,8 @@ from typing import Any
 
 # all the server modules log under the historical name "pyModbusTCP.server" (used by applications to tune it)
 logger = logging.getLogger('pyModbusTCP.server')
+# the frames received and sent only (DEBUG): a child, its level can be set apart from the other messages
+frames_logger = logging.getLogger('pyModbusTCP.server.frames')
 
 # an IPv4 or IPv6 network (an address is a network with a full prefix)
 _IPNetwork = ipaddress.IPv4Network | ipaddress.IPv6Network

@@ -98,6 +98,7 @@ class ModbusClient(ClientFunctionsMixin, ClientTransportMixin):
         self._version = VERSION  # this package version number
         self._last_error = MB_NO_ERR  # last error code
         self._last_except = EXP_NONE  # last except code
+        self._last_error_cause = ''  # details of the last network or frame error (for mbtcp-client)
 
     def __repr__(self) -> str:
         r_str = ('ModbusClient(host=\'%s\', port=%d, unit_id=%d, timeout=%.2f, auto_open=%s, auto_close=%s, '
@@ -373,12 +374,14 @@ class ModbusClient(ClientFunctionsMixin, ClientTransportMixin):
         """Reset request status flags."""
         self._last_error = MB_NO_ERR
         self._last_except = EXP_NONE
+        self._last_error_cause = ''
 
     def _req_except_handler(self, _except: Exception) -> None:
         """Global handler for internal exceptions."""
         # on request network error
         if isinstance(_except, RequestError):
             self._last_error = _except.code
+            self._last_error_cause = _except.message
             self._debug_msg(_except.message)
         # on request modbus except
         elif isinstance(_except, ModbusExcept):

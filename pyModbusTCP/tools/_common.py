@@ -44,7 +44,7 @@ PORT_502_HELP = ('see "Listen on the standard Modbus port 502 without root" in t
                  '(https://github.com/sourceperl/pyModbusTCP/tree/master/examples)')
 
 
-LOG_FORMAT = '%(asctime)s.%(msecs)03d %(levelname)-8s [%(name)-20s] %(message)s'
+LOG_FORMAT = '%(asctime)s.%(msecs)03d %(levelname)-8s [%(name)-25s] %(message)s'
 
 
 def setup_logging(debug: bool, tool_logger: logging.Logger, *, level: int = logging.INFO,

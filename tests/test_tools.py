@@ -210,20 +210,30 @@ def test_client_device_id_csv_no_formula(capsys: pytest.CaptureFixture[str]) -> 
     assert [row[2] for row in rows[1:]] == ['\'=HYPERLINK("http://evil","x")', "'@SUM(1)", '1.0']
 
 
-def test_client_errors(server: tuple[ModbusServer, int], capsys: pytest.CaptureFixture[str]) -> None:
+def test_client_errors(server: tuple[ModbusServer, int], capsys: pytest.CaptureFixture[str],
+                       caplog: pytest.LogCaptureFixture) -> None:
     srv, port = server
     base = ['-H', '127.0.0.1', '-p', str(port)]
     # modbus exception: exit status 1
     srv.read_only = True
     status, _, err = run_client(capsys, base + ['write-register', '0', '1'])
-    assert status == 1 and 'exception 0x01' in err
+    assert status == 1 and err == 'error: modbus exception: exception 0x01 (illegal function)\n'
+    # -d: the frames, and nothing else of the library (the exception was decoded twice)
+    frames_logger = logging.getLogger('pyModbusTCP.client.frames')
+    try:
+        assert run_client(capsys, ['-d'] + base + ['write-register', '0', '1'])[0] == 1
+        records = [r for r in caplog.records if r.name.startswith('pyModbusTCP.client')]
+        assert [(r.name, r.getMessage().split()[1]) for r in records] == [(frames_logger.name, 'Tx'),
+                                                                          (frames_logger.name, 'Rx')]
+    finally:
+        frames_logger.setLevel(logging.NOTSET)
     # invalid parameters: exit status 2
     assert run_client(capsys, base + ['read-holding', '0', '-n', '200'])[0] == 2
     assert run_client(capsys, base + ['write-register', '0', '70000'])[0] == 2
     assert run_client(capsys, base + ['write-coil', '0', 'maybe'])[0] == 2
     # nobody listening: exit status 1
     status, _, err = run_client(capsys, ['-H', '127.0.0.1', '-p', str(free_port()), '-t', '1', 'read-coils', '0'])
-    assert status == 1 and 'connect error' in err
+    assert status == 1 and err.startswith('error: connect error: ') and err.count('connect error') == 1
 
 
 def test_client_ip_version(server: tuple[ModbusServer, int], capsys: pytest.CaptureFixture[str]) -> None:
@@ -373,7 +383,7 @@ def test_client_live_frames(err_tty: bool, server: tuple[ModbusServer, int], mon
 
     monkeypatch.setattr(time, 'sleep', sleep_twice)
     args = ['-H', '127.0.0.1', '-p', str(server[1]), '-d', 'fc3', '0', '-n', '30', '-i', '0.05', '--no-color']
-    loggers = [logging.getLogger(name) for name in ('', 'pyModbusTCP', 'mbtcp-client')]
+    loggers = [logging.getLogger(name) for name in ('', 'pyModbusTCP', 'pyModbusTCP.client.frames', 'mbtcp-client')]
     levels = [log.level for log in loggers]
     try:
         assert cli_tool.main(args) == 0
@@ -2870,7 +2880,8 @@ def test_client_echo_needs_serial(capsys: pytest.CaptureFixture[str]) -> None:
     (SlavesSerial(echo=True), ['-u', '17', 'read-coils', '0'], 1, 'bad CRC'),  # an echo needs --echo
     (OtherSlaveFirst(), ['-u', '17', 'read-holding', '0'], 0, '0 1234'),
     (SlavesSerial(), ['-u', '5', 'read-holding', '0'], 1, 'exception 0x02 (illegal data address)'),
-    (SlavesSerial(), ['-u', '9', 'read-holding', '0'], 1, 'recv timeout'),
+    (SlavesSerial(), ['-u', '9', 'read-holding', '0'], 1,
+     'error: recv timeout occur: no response from the slave'),
 ])
 def test_client_serial(port: SlavesSerial, args: list[str], status: int, output: str,
                        capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:

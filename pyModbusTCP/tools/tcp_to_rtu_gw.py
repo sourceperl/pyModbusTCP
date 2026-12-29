@@ -223,8 +223,10 @@ $ mbtcp-tcp2rtu --rs485 --rs485-rts-tx low --rs485-rts-rx high /dev/ttyRS485
 
 Add -d (--debug) to log every RTU frame exchanged on the serial line, as a
 hex dump (Tx = gateway to slave, Rx = slave to gateway), e.g.:
-    DEBUG [mbtcp-tcp2rtu       ] RTU Tx [8 bytes] 01 03 00 00 00 01 84 0A
-    DEBUG [mbtcp-tcp2rtu       ] RTU Rx [7 bytes] 01 03 02 12 34 B5 33
+    DEBUG [mbtcp-tcp2rtu            ] RTU Tx [8 bytes] 01 03 00 00 00 01 84 0A
+    DEBUG [mbtcp-tcp2rtu            ] RTU Rx [7 bytes] 01 03 02 12 34 B5 33
+and every Modbus/TCP frame of the clients (Rx = client to gateway), e.g.:
+    DEBUG [pyModbusTCP.server.frames] (192.168.1.20:52318) Rx [8F 8A 00 00 00 06 01] 03 00 00 00 01
 
 See --help for all options.
 """
@@ -1043,7 +1045,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument('-e', '--eof', type=eof_delay, default=None,
                         help='serial end of frame delay in s (default: computed from baudrate, '
                              f'min {MIN_EOF_DELAY:.3f} s)')
-    parser.add_argument('-d', '--debug', action='store_true', help='debug mode')
+    parser.add_argument('-d', '--debug', action='store_true', help='debug mode: log every frame (RTU, TCP) and event')
     add_rs485_args(parser)
     add_version_arg(parser)
     args = parser.parse_args(argv)

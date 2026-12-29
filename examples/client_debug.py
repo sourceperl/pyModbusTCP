@@ -12,9 +12,10 @@ from pyModbusTCP.server import ModbusServer
 logger = logging.getLogger(__name__)
 
 # global log conf: sets a default format and level for all loggers in this application (include pyModbusTCP)
-logging.basicConfig(format='%(asctime)s - %(name)-20s - %(levelname)-8s - %(message)s', level=logging.INFO)
-# set debug level for pyModbusTCP.client to see frame exchanges
-logging.getLogger('pyModbusTCP.client').setLevel(logging.DEBUG)
+logging.basicConfig(format='%(asctime)s - %(name)-25s - %(levelname)-8s - %(message)s', level=logging.INFO)
+# set debug level for pyModbusTCP.client.frames to see frame exchanges, and nothing else of the client
+# (pyModbusTCP.client: the frames and the other messages, like the connection retries)
+logging.getLogger('pyModbusTCP.client.frames').setLevel(logging.DEBUG)
 
 # run a modbus server at localhost:5020
 ModbusServer(host='localhost', port=5020, no_block=True).start()

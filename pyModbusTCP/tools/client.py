@@ -297,7 +297,7 @@ def build_parser() -> argparse.ArgumentParser:
                              '(default: 1)')
     parser.add_argument('-t', '--timeout', type=client_timeout, default=5.0,
                         help='request timeout in s, less than 3600 (default: 5.0)')
-    parser.add_argument('-d', '--debug', action='store_true', help='debug mode (dump every frame)')
+    parser.add_argument('-d', '--debug', action='store_true', help='show the frames sent and received')
     add_version_arg(parser)
     add_serial_args(parser)
     sub = parser.add_subparsers(dest='command', required=True, metavar='COMMAND', parser_class=argparse.ArgumentParser,
@@ -1038,10 +1038,14 @@ def do_device_id(client: ModbusClient, args: argparse.Namespace, out: Output) ->
 
 
 def error_txt(client: ModbusClient) -> str:
-    msg = client.last_error_as_txt
+    """The error of the last request with its cause: "connect error: [Errno 111] Connection refused"."""
+    msg, cause = client.last_error_as_txt, client._last_error_cause
     if client.last_except:
-        msg += f': exception 0x{client.last_except:02X} ({client.last_except_as_txt})'
-    return msg
+        cause = f'exception 0x{client.last_except:02X} ({client.last_except_as_txt})'
+    elif ': ' in cause:
+        # a cause with its own title ("recv error: ..."): enough alone
+        return cause
+    return f'{msg}: {cause}' if cause else msg
 
 
 def print_error(client: ModbusClient) -> None:
@@ -1149,7 +1153,9 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     check_transport_args(parser, args)
     check_args(args)
-    setup_logging(args.debug, logger, level=logging.WARNING, fmt='%(message)s')
+    setup_logging(False, logger, level=logging.WARNING, fmt='%(message)s')
+    # -d: the frames only, the error of a request is given with its cause (see error_txt())
+    logging.getLogger('pyModbusTCP.client.frames').setLevel(logging.DEBUG if args.debug else logging.NOTSET)
     try:
         client = make_client(args, parser)
         if client is None:
