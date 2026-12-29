@@ -1538,6 +1538,55 @@ class TestStopFromSignalHandler(unittest.TestCase):
             index += 1
         self.assertGreater(index, 20)
 
+    def test_keyboard_interrupt_in_thread_start(self) -> None:
+        """Ctrl-C in Thread.start(), before or after the server thread really runs: no thread is left (it took a whole
+        core on its closed socket), the socket is closed and the server can be started again."""
+        def interrupted_thread(late: bool) -> tuple[type[threading.Thread], list[threading.Thread]]:
+            threads: list[threading.Thread] = []
+            failed = threading.Event()
+
+            class InterruptedThread(threading.Thread):
+                def start(self) -> None:
+                    threads.append(self)
+                    super().start()
+                    if not late:
+                        # the server loop runs
+                        time.sleep(0.05)
+                    # the late thread runs once start() has handled the error
+                    threading.Timer(0.2, failed.set).start()
+                    raise KeyboardInterrupt
+
+                def run(self) -> None:
+                    if late:
+                        failed.wait(5.0)
+                    super().run()
+
+            return InterruptedThread, threads
+
+        for late in (False, True):
+            with self.subTest(late=late):
+                server = ModbusServer(host='127.0.0.1', port=0, no_block=True)
+                thread_class, threads = interrupted_thread(late)
+                errors: list[Any] = []
+                with mock.patch.object(threading, 'excepthook', errors.append), \
+                        mock.patch('pyModbusTCP.server.modbus_server.Thread', thread_class), \
+                        mock.patch.object(CustomThreadingTCPServer, 'server_close', autospec=True,
+                                          side_effect=CustomThreadingTCPServer.server_close) as server_close:
+                    with self.assertRaises(KeyboardInterrupt):
+                        server.start()
+                    threads[0].join(5.0)
+                self.assertFalse(threads[0].is_alive())
+                self.assertEqual(errors, [])
+                server_close.assert_called()
+                self.assertFalse(server.is_running)
+                server.stop()
+                host, port = server.start()
+                try:
+                    with ModbusClient(host, port) as client:
+                        self.assertEqual(client.read_coils(0), [False])
+                finally:
+                    server.stop()
+
     def test_keyboard_interrupt_during_start(self) -> None:
         """Ctrl-C between any 2 lines of start(): the stop() of the program after it never blocks.
 

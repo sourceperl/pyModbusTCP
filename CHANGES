@@ -340,6 +340,8 @@ Revision history for pyModbusTCP
       was always 0); -n (number of frames), -s (seed, to replay a failure), -b (part of the invalid MBAP headers, 10% by
       default, there was none); -v logs every frame (it changed nothing); the default port is 502, like
       the other tools (it was 5020).
+    - server: a Ctrl-C in start() just after the start of the server thread left this thread running, on a closed socket:
+      it took a whole core, and stop() didn't stop it (only for a program that goes on after a KeyboardInterrupt).
 
 0.4.0a4 2026-10-28 (pre-release, alpha)
 

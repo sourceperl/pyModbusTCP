@@ -6,7 +6,7 @@ import logging
 import socket
 import warnings
 from collections.abc import Callable, Iterable, Mapping
-from threading import RLock, Thread, current_thread
+from threading import Lock, RLock, Thread, current_thread
 from typing import TypeAlias
 
 from ..constants import (
@@ -617,14 +617,23 @@ class ModbusServer:
 
     def _start_thread(self, tcp_server: CustomThreadingTCPServer) -> Thread:
         """Start the request processing service (under the start/stop lock)."""
-        srv_thread = Thread(target=self._serve, args=(tcp_server,), daemon=True)
+        # taken once, by the server thread when it runs or by this one if the start fails: a Ctrl-C in Thread.start()
+        # can come before or after the thread runs, and nothing else tells it for sure
+        claim = Lock()
+        srv_thread = Thread(target=self._serve, args=(tcp_server, claim), daemon=True)
         try:
             self._tcp_server = tcp_server
             self._srv_thread = srv_thread
             srv_thread.start()
         except BaseException:
-            # unable to start thread (or a KeyboardInterrupt before its start)
-            tcp_server.server_close()
+            if claim.acquire(blocking=False):
+                # unable to start the thread, or a KeyboardInterrupt before it runs (it then ends at once)
+                tcp_server.server_close()
+            else:
+                # a KeyboardInterrupt while the thread already runs: it closes the socket itself at its end (closed
+                # here, its loop would never end and take a whole core)
+                tcp_server.shutdown()
+                srv_thread.join()
             self._tcp_server = None
             self._srv_thread = None
             raise
@@ -664,7 +673,10 @@ class ModbusServer:
             self._srv_thread = None
             self._tcp_server = None
 
-    def _serve(self, tcp_server: CustomThreadingTCPServer) -> None:
+    def _serve(self, tcp_server: CustomThreadingTCPServer, claim: Lock) -> None:
+        # start() has failed before this thread runs: the socket is closed
+        if not claim.acquire(blocking=False):
+            return
         # the server is given as argument: self._tcp_server may be reset by a concurrent stop() at any time
         try:
             tcp_server.serve_forever(poll_interval=self._SERVE_POLL_INTERVAL)
