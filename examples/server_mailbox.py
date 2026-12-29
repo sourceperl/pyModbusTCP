@@ -81,7 +81,10 @@ def parse_args() -> tuple[argparse.ArgumentParser, argparse.Namespace]:
     parser.add_argument('-6', '--ipv6', action='store_true', help='use IPv6 (like -6 -H ::1)')
     parser.add_argument('--dual-stack', action='store_true',
                         help='with -6 --host ::, also accept the IPv4 clients')
-    parser.add_argument('-d', '--debug', action='store_true', help='set debug mode')
+    parser.add_argument('-x', '--frames', action='store_true',
+                        help='show the frames received (Rx) and sent (Tx), in hex')
+    parser.add_argument('-d', '--debug', action='store_true',
+                        help='show the debug messages (not the frames: see --frames)')
     parser.add_argument('--demo', action='store_true', help='run a demo client against the server, then stop')
     args = parser.parse_args()
     if args.dual_stack and not args.ipv6:
@@ -98,6 +101,9 @@ if __name__ == '__main__':
 
     # init logging
     logging.basicConfig(level=logging.DEBUG if args.debug else logging.WARNING)
+    # the frames have their own loggers (the client is the one of --demo): shown with --frames only, not with --debug
+    for name in ('pyModbusTCP.client.frames', 'pyModbusTCP.server.frames'):
+        logging.getLogger(name).setLevel(logging.DEBUG if args.frames else logging.WARNING)
 
     try:
         server = ModbusServer(host=args.host, port=args.port, ipv6=args.ipv6, dual_stack=args.dual_stack,

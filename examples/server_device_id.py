@@ -72,7 +72,10 @@ def parse_args() -> tuple[argparse.ArgumentParser, argparse.Namespace]:
     parser.add_argument('-6', '--ipv6', action='store_true', help='use IPv6 (like -6 -H ::1)')
     parser.add_argument('--dual-stack', action='store_true',
                         help='with -6 --host ::, also accept the IPv4 clients')
-    parser.add_argument('-d', '--debug', action='store_true', help='set debug mode')
+    parser.add_argument('-x', '--frames', action='store_true',
+                        help='show the frames received (Rx) and sent (Tx), in hex')
+    parser.add_argument('-d', '--debug', action='store_true',
+                        help='show the debug messages (not the frames: see --frames)')
     args = parser.parse_args()
     if args.dual_stack and not args.ipv6:
         parser.error('--dual-stack needs -6 (an IPv4 socket only takes IPv4 clients)')
@@ -89,6 +92,8 @@ if __name__ == '__main__':
     logging.basicConfig(level=logging.INFO)
     if args.debug:
         logging.getLogger('pyModbusTCP.server').setLevel(logging.DEBUG)
+    # the frames have their own logger: shown with --frames only, not with --debug
+    logging.getLogger('pyModbusTCP.server.frames').setLevel(logging.DEBUG if args.frames else logging.WARNING)
 
     # init modbus server and start it
     device_id = build_device_id()

@@ -31,7 +31,8 @@ Client
    * - :doc:`client_thread`
      - Poll registers in a thread, share the values with the main thread through a lock.
    * - :doc:`client_debug`
-     - Show the frames of the client with the logging module (a local server is started for the demo).
+     - Show the frames or the debug messages of the client with the logging module (a local server is started for the
+       demo).
 
 Server
 ------

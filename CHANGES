@@ -363,6 +363,9 @@ Revision history for pyModbusTCP
       the same options).
     - mbtcp-tcp2rtu: a broadcast lost with the serial port (--allow-broadcast) is logged: its client can't know it, it
       already has a normal response, and nothing told it (the documentation says that it is logged).
+    - examples: new option --frames (-x) to show the frames, off by default (server.py, server_device_id.py,
+      server_mailbox.py, client_debug.py), --debug (-d) gives the other debug messages only, like the tools;
+      client_debug.py showed the frames without any option.
 
 0.4.0a4 2026-10-28 (pre-release, alpha)
 
