@@ -67,7 +67,7 @@ isolated network.
 |---|---|---|
 | `max_connections` | `128` | Max number of simultaneous client connections. When it's reached, a new client takes the place of the most idle session (`evict_idle`), else it's closed at once (logged, one message per 10 s at most). |
 | `evict_idle` | `True` | With `max_connections` reached, close the most idle session for a new client: a session that never sent a whole request first (the oldest one), else the one with the oldest last request; never a session processing a request. `max_connections_per_host` is checked before: a host at its limit is refused, it can't close the sessions of the others. Connections opened and held without requests can't keep the real clients out. `False` refuses the new clients (logged, one message per 10 s at most). |
-| `max_connections_per_host` | `16` | Max number of simultaneous connections of a client host (an IPv4 address, or an IPv6 network, see `ipv6_host_prefix`): a single host can't take every connection of `max_connections`. The next ones are closed at once (logged, one message per 10 s at most). Clients behind a NAT share the same address. |
+| `max_connections_per_host` | `16` | Max number of simultaneous connections of a client host (an IPv4 address, or an IPv6 network, see `ipv6_host_prefix`): a single host can't take every connection of `max_connections`, as long as this limit is lower than `max_connections`: lower it too if you set `max_connections` to 16 or less. The next ones are closed at once (logged, one message per 10 s at most). Clients behind a NAT share the same address. |
 | `ipv6_host_prefix` | `64` | Prefix length of the IPv6 network counted as one host by `max_connections_per_host` (and by the fair share of `mbtcp-tcp2rtu`). A host usually gets a whole /64 and can use any address of it (SLAAC, temporary addresses): a longer prefix is easy to bypass. `128` counts each address apart, only for a network where a host can't choose its addresses (static addresses, no SLAAC, source address filtering on the switches); a shorter one (like `56`) counts a client with a whole /56 as one host, but also groups distinct clients of this network. The clients of one IPv6 LAN share a /64, like the clients behind a NAT. |
 | `idle_timeout` | `300` s | A connection without any request for this time is closed. |
 | `request_timeout` | `30` s | A request that has started must be fully received in this time (protection against a client that sends a partial frame and then stays silent). |
@@ -190,7 +190,8 @@ clients; a request already on the line can't be cancelled, read the value back a
 sending side of its connection before the response is taken for a client that left.
 
 With N client hosts that send requests at the same time, each one gets 1/N of the serial line: many hosts can
-still slow down the others. As for the server, `--allow` and the firewall are the real protections.
+still slow down the others, and nine hosts (or one machine with nine IPv4 addresses) that keep the queue of 16 requests
+full can shut them out (exception 0x0A). As for the server, `--allow` and the firewall are the real protections.
 
 ### Serial port shared with another program
 
@@ -285,7 +286,8 @@ the connections of the previous one are fully closed by the system.
   device that doesn't answer) makes every request of every client wait. Keep them fast (see the server guide): a
   transaction that holds the lock 1 s or more is logged (`MemoryStore.slow_transaction`), and `MemoryStore.lock_timeout`
   (0.5 s by default, `None` for no limit) answers exception 0x06 (slave device busy) to a request that can't get the
-  lock in time.
+  lock in time. The waits add up: with a mapped function of 50 ms, one host with 15 connections is enough to make some
+  requests of the other clients fail with 0x06.
 - An unexpected exception raised by user code (function handler, fallback, store wrapper, mapped range) is
   logged and answered with a "slave device failure" exception, the session is kept. Every value written by the
   request is restored (the request runs in a transaction of the data store). An exception raised by a change
@@ -299,9 +301,10 @@ the connections of the previous one are fully closed by the system.
   `pyModbusTCP.server.frames`), without limit: they contain the values read and written, check a log before you share
   it.
 - `mbtcp-server --log-changes` logs every change of the clients and never drops one, so its log has no rate limit: a
-  client that writes in a loop can fill the disk. Rotate this log with a limit of size (journald, logrotate...), and
-  only let the clients that need it write (`--allow`, firewall). A write is answered once its changes are logged: a slow
-  log slows down the clients that write, it doesn't lose their changes.
+  client that writes in a loop can fill the disk. A write of 1968 coils (259 bytes) can log more than 40 KB: one fast
+  client can write more than 100 GB per hour. Rotate this log with a limit of size (journald, logrotate...), and only
+  let the clients that need it write (`--allow`, firewall). A write is answered once its changes are logged: a slow log
+  slows down the clients that write, it doesn't lose their changes.
 
 ## Client protections
 
@@ -323,7 +326,8 @@ the connections of the previous one are fully closed by the system.
   and a check on the text of an address can't be bypassed with another notation.
 - `mbtcp-client` never prints a control char sent by a server (the device identification texts are escaped, like
   `\x1b`), and in its `csv` output a device identification text that starts with `=`, `+`, `-` or `@` gets a
-  leading `'`: a spreadsheet shows it as text, never runs it as a formula (CWE-1236).
+  leading `'`: a spreadsheet shows it as text (CWE-1236). Only the start of the text is protected: import the file with
+  the comma as separator, a spreadsheet that splits on `;` may still read a formula.
 
 ## Known limitations
 
