@@ -35,7 +35,7 @@ serial tools (the gateways, mbtcp-rtu-scan and ``mbtcp-client --serial``) need p
 
 .. code-block:: bash
 
-    pip install "pyModbusTCP[serial]"
+    pip install "pyModbusTCP[serial]==0.4.0a4"
 
 A plain ``pip install pyModbusTCP`` puts no command in the PATH. The ``mbtcp-*`` commands come with the
 pyModbusTCP-cli package (it contains no code, only the commands and pyserial):
@@ -46,15 +46,15 @@ pyModbusTCP-cli package (it contains no code, only the commands and pyserial):
     pipx install pyModbusTCP-cli
 
     # or in a virtual environment, with the library
-    pip install "pyModbusTCP[cli]"
+    pip install "pyModbusTCP[cli]==0.4.0a4"
 
 pyModbusTCP-cli always has the version of the library it requires.
 
 .. note::
 
     The tools are new in version 0.4.0, only available as a pre-release (alpha) for now: their options and their
-    output may still change. ``pip install "pyModbusTCP[cli]"`` without a version installs the stable 0.3.1,
-    without the tools: use ``pip install "pyModbusTCP[cli]==0.4.0a4"`` (or ``--pre``).
+    output may still change. ``pip install "pyModbusTCP[cli]"`` (or ``[serial]``) without a version installs the
+    stable 0.3.1, without the tools: give the version, like above (or ``--pre``).
 
 Examples
 --------

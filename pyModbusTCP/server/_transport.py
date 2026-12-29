@@ -484,6 +484,7 @@ class ModbusRequestHandler(BaseRequestHandler):
                   request_timeout: float | None = None) -> bytes:
         """Receive size bytes (loop until all bytes are received).
 
+        :param size: number of bytes to receive
         :param deadline: limit for the end of reception (a time.monotonic() value), None for no limit
         :param timeout_msg: message of the error raised if the deadline is reached
         :param request_timeout: if set, the deadline is replaced by "now + request_timeout" as soon as the first

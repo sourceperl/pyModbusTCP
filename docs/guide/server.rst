@@ -255,8 +255,8 @@ bounds the wait of a client request for the lock: a request that can't get it in
 device busy) at once, logged, and the server keeps answering the other requests as soon as the lock is free. The
 default, 0.5 s, is below the timeout of most clients (often 1 s): they get the exception rather than a timeout. A
 transaction in memory holds the lock less than a millisecond, so only user code that blocks reaches it (``None``: no
-limit). The application (``store.app``) always waits. The same holds for the check functions of
-``Guard`` and ``AccessControl``, which also run in the transaction.
+limit). The application (``store.app``) always waits. The same holds for the check function of a
+``Guard``, which also runs in the transaction.
 
 A ``write`` function runs in the transaction of the request, and the store accesses it does join this transaction:
 it can compute a result that the same request reads back. With function 0x17, a client writes a command and reads its

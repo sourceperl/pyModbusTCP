@@ -9,8 +9,8 @@ The server routes each request to the handler of its function code
 or raises a Modbus exception. Here:
 
 - a new function 0x41 (in the user defined range 0x41 to 0x48) returns the
-  uptime of the server in seconds and the number of requests served, as two
-  32 bits unsigned ints;
+  uptime of the server in seconds and the number of calls of this function, as
+  two 32 bits unsigned ints;
 - a fallback handler logs the requests of unsupported functions.
 
 Test it with a client:
@@ -30,21 +30,26 @@ only if every network of the host is trusted).
 
 import argparse
 import logging
+import threading
 import time
 
 from pyModbusTCP.server import IllegalFunction, ModbusServer, Request
 
 START = time.monotonic()
-served = 0
+# each client has its own thread: the counter needs a lock
+calls = 0
+calls_lock = threading.Lock()
 
 logger = logging.getLogger(__name__)
 
 
 def server_status(req: Request) -> bytes:
-    """Function 0x41: uptime (s) and requests served, 2 x uint32."""
-    global served
-    served += 1
-    return req.reply('>II', int(time.monotonic() - START), served)
+    """Function 0x41: uptime (s) and number of calls of this function, 2 x uint32."""
+    global calls
+    with calls_lock:
+        calls += 1
+        count = calls
+    return req.reply('>II', int(time.monotonic() - START), count)
 
 
 def unsupported(req: Request) -> bytes:

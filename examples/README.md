@@ -2,7 +2,8 @@
 
 **The examples in this directory are designed to work with the version of pyModbusTCP currently in this repository.**
 
-They may or may not work with the PyPI version which is always the latest stable version and not the development one.
+They may or may not work with the PyPI version which is always the latest stable version and not the development one:
+install the library from this repository, with the command `pip install .` in its root directory.
 
 ## Listen on the standard Modbus port 502 without root
 
@@ -22,7 +23,7 @@ would give the capability to `/usr/bin/python3`, so to every Python script of th
 ```bash
 python3 -m venv --copies venv
 chmod 700 venv                   # only for your account: the others can't run its interpreters
-venv/bin/pip install pyModbusTCP
+venv/bin/pip install .           # in the root directory of this repository
 ```
 
 To convert an existing virtual environment (installed packages are kept):
@@ -70,7 +71,15 @@ Any interpreter of this venv has the capability (`venv/bin/python`, `python3` or
 ### With systemd: no capability on a file
 
 For a server started by systemd, let the unit give the capability to this service alone: no `setcap`, and any virtual
-environment works (without `--copies`).
+environment works (without `--copies`). The `mbtcp-server` command comes with the package pyModbusTCP-cli:
+
+```bash
+# in the root directory of this repository
+sudo python3 -m venv /opt/modbus/venv
+sudo /opt/modbus/venv/bin/pip install . ./pyModbusTCP-cli
+```
+
+The unit:
 
 ```ini
 [Service]

@@ -136,7 +136,8 @@ server.start()
 ## Command line tools
 
 ***The tools are new in 0.4.0 (only pre-releases for now): without a version or `--pre`,
-`pip install "pyModbusTCP[cli]"` installs the stable 0.3.1, without the tools (pip only shows a warning).***
+`pip install "pyModbusTCP[cli]"` (or `[serial]`) installs the stable 0.3.1, without the tools (pip only shows a
+warning).***
 
 The library comes with command line tools: a Modbus/TCP server, a Modbus/TCP client, two gateways between
 Modbus/TCP and Modbus/RTU (serial line), and a scanner that finds the serial settings and the address of RTU slaves.
@@ -147,7 +148,7 @@ python -m pyModbusTCP.tools server --help
 python -m pyModbusTCP.tools client -H 192.168.1.10 read-holding 0 -n 4
 
 # the serial tools need pyserial (an optional dependency)
-pip install "pyModbusTCP[serial]"
+pip install "pyModbusTCP[serial]==0.4.0a4"
 python -m pyModbusTCP.tools tcp2rtu --help
 python -m pyModbusTCP.tools rtu2tcp --help
 python -m pyModbusTCP.tools rtu-scan --help

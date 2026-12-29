@@ -481,7 +481,8 @@ class RtuToTcpWorker(SlaveSerialWorkerModel):
             # no relay thread: the gateway can't reach the server (logged by _submit())
             return None, EXP_GATEWAY_PATH_UNAVAILABLE
         assert job.done is not None
-        # each request waiting before it ends within the timeout of the client: check the stop flag meanwhile
+        # each request waiting before it can take more than the timeout of the client (it doesn't limit the name
+        # resolution, and the connection has its own timeout): check the stop flag meanwhile
         while not job.done.wait(STOP_POLL_DELAY):
             if self._stop_asked:
                 return None, EXP_GATEWAY_TARGET_DEVICE_FAILED_TO_RESPOND

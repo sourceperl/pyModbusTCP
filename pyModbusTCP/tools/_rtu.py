@@ -91,7 +91,8 @@ def open_serial(device: str, **settings: Any) -> Serial:
     when a lost port is reopened. This lock only stops the programs that take it too (like the tools of this package).
     On Windows, a serial port is always exclusive.
 
-    :param settings: the arguments of serial.Serial (baudrate, parity...)
+    :param device: name of the serial port (like /dev/ttyUSB0 or COM3)
+    :param settings: the other arguments of serial.Serial (baudrate, parity...)
     :raises serialutil.SerialException: the port can't be opened, or another program uses it
     """
     try:

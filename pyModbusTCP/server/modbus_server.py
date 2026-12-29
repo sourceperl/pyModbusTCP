@@ -129,6 +129,11 @@ class ModbusServer:
             When it's reached, a new client takes the place of the most idle session (see evict_idle), else it's closed
             immediately
         :type max_connections: int or None
+        :param max_connections_per_host: max number of simultaneous connections from the same client host (an IPv4
+            address, or an IPv6 network, see ipv6_host_prefix), the next ones are closed immediately: a single host
+            can't take all the connections of max_connections. Clients behind a NAT share the same address. None for
+            no limit (default is 16)
+        :type max_connections_per_host: int or None
         :param evict_idle: with max_connections reached, close the most idle session for a new client instead of
             refusing it: a session without any whole request first (the oldest), else the one with the oldest last
             request; never a session processing a request. The limit per host is checked before (a host at its
@@ -146,11 +151,6 @@ class ModbusServer:
             entry (::ffff:a.b.c.d) is converted to IPv4, a link-local entry (fe80::/10) is refused (an allow list
             can't tell the interface of a client)
         :type allowed_hosts: iterable of str or None
-        :param max_connections_per_host: max number of simultaneous connections from the same client host (an IPv4
-            address, or an IPv6 network, see ipv6_host_prefix), the next ones are closed immediately: a single host
-            can't take all the connections of max_connections. Clients behind a NAT share the same address. None for
-            no limit (default is 16)
-        :type max_connections_per_host: int or None
         :param ipv6_host_prefix: prefix length of the IPv6 network counted as one host by max_connections_per_host,
             1 to 128 (default is 64: a host usually gets a whole /64 and can use any address of it, so a smaller
             group is easy to bypass). 128 counts each address apart: only for a network where a host can't choose

@@ -833,6 +833,7 @@ class TcpToRtuWorker(_rtu.SerialLink):
     def _relay(self, req: Request, host: str = '') -> bytes:
         """Relay the request to the serial line.
 
+        :param req: request of the client, its unit id is the address of the slave
         :param host: client host of the request (see host_key()), the serial line is shared in turn between hosts
         :returns: the response PDU of the slave
         :raises ModbusException: gateway overloaded or stopped, serial worker not responding or write that waited too
