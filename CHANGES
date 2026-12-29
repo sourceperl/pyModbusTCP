@@ -366,6 +366,9 @@ Revision history for pyModbusTCP
     - examples: new option --frames (-x) to show the frames, off by default (server.py, server_device_id.py,
       server_mailbox.py, client_debug.py), --debug (-d) gives the other debug messages only, like the tools;
       client_debug.py showed the frames without any option.
+    - server: port, no_block, ipv6 and dual_stack are properties, checked when set (TypeError or ValueError, nothing
+      changed), like host: with 'localhost', server.port = 70000 made start() listen on the port 4464 (70000 modulo
+      65536) without any error.
 
 0.4.0a4 2026-10-28 (pre-release, alpha)
 

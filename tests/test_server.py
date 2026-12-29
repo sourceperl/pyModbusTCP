@@ -261,11 +261,33 @@ class TestModbusServer(unittest.TestCase):
         self.assertEqual(ModbusServer(port=0).port, 0)
         self.assertEqual(ModbusServer(port=65535).port, 65535)
 
+    def test_listen_settings_checked_when_set(self) -> None:
+        """port, no_block, ipv6 and dual_stack set after the constructor: checked like its arguments, nothing changed on
+        an error (with 'localhost', the port 70000 was taken modulo 65536 by start(), without any error)."""
+        server = ModbusServer(host='localhost', port=5020)
+        bad_values: tuple[tuple[str, Any, type[Exception]], ...] = (
+            ('port', 70000, ValueError), ('port', -1, ValueError), ('port', None, TypeError),
+            ('port', '502', TypeError), ('port', True, TypeError), ('no_block', 1, TypeError),
+            ('ipv6', 'yes', TypeError), ('dual_stack', None, TypeError))
+        for name, value, exc in bad_values:
+            before = getattr(server, name)
+            with self.subTest(name=name, value=value):
+                with self.assertRaises(exc):
+                    setattr(server, name, value)
+                self.assertIs(getattr(server, name), before)
+        # valid values, applied by the next start()
+        server.port, server.no_block = 0, True
+        _, port = server.start()
+        self.addCleanup(server.stop)
+        self.assertGreater(port, 0)
+        self.assertEqual(server.port, 0)
+
     def test_failed_start_with_invalid_port_close_socket(self) -> None:
-        """A port made invalid after the constructor: start() raises and doesn't leave the listening socket open."""
+        """An error of bind() that is not an OSError: start() raises and doesn't leave the listening socket open."""
         for port, exc in ((70000, OverflowError), ('abc', TypeError)):
             server = ModbusServer(host='127.0.0.1', port=0, no_block=True)
-            server.port = port  # type: ignore
+            # (past the check of the port property)
+            server._port = port  # type: ignore
             with self.subTest(port=port), warnings.catch_warnings(record=True) as caught:
                 warnings.simplefilter('always')
                 with self.assertRaises(exc):

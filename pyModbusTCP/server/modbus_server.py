@@ -85,8 +85,8 @@ class ModbusServer:
 
         The access control and limit settings (allowed_hosts, read_only, max_connections, evict_idle,
         max_connections_per_host, ipv6_host_prefix, request_timeout and idle_timeout) are also properties: a new value
-        is checked like in the constructor and applies at once to a running server (see each property). host, port, ipv6
-        and dual_stack apply at the next start().
+        is checked like in the constructor and applies at once to a running server (see each property). host, port,
+        no_block, ipv6 and dual_stack are properties too, checked the same way, but they apply at the next start().
 
         :param host: hostname or IPv4/IPv6 address to listen on (default is 'localhost'), '0.0.0.0' for every IPv4
             interface, '::' with ipv6=True for every IPv6 interface (and the IPv4 ones too with dual_stack=True); an
@@ -246,6 +246,49 @@ class ModbusServer:
     @host.setter
     def host(self, value: str) -> None:
         self._host = _validators.validate_host(value)
+
+    @property
+    def port(self) -> int:
+        """Get or set the TCP port to listen on (applied by the next start()), 0 to let the OS choose a free port.
+
+        With 0, the port chosen is returned by start(), this property stays 0.
+        """
+        return self._port
+
+    @port.setter
+    def port(self, value: int) -> None:
+        self._port = _validators.validate_port(value)
+
+    @property
+    def no_block(self) -> bool:
+        """Get or set the no block mode: start() returns once the server runs (applied by the next start())."""
+        return self._no_block
+
+    @no_block.setter
+    def no_block(self, value: bool) -> None:
+        self._no_block = _validate_bool(value, 'no_block')
+
+    @property
+    def ipv6(self) -> bool:
+        """Get or set the use of IPv6 (applied by the next start()).
+
+        host, ipv6 and dual_stack can be changed one by one: start() checks them together (NetworkError if they don't
+        match, like ipv6=True with an IPv4 host).
+        """
+        return self._ipv6
+
+    @ipv6.setter
+    def ipv6(self, value: bool) -> None:
+        self._ipv6 = _validate_bool(value, 'ipv6')
+
+    @property
+    def dual_stack(self) -> bool:
+        """Get or set the dual stack mode of an IPv6 server (applied by the next start(), see ipv6)."""
+        return self._dual_stack
+
+    @dual_stack.setter
+    def dual_stack(self, value: bool) -> None:
+        self._dual_stack = _validate_bool(value, 'dual_stack')
 
     # --- access control and limits: checked, and applied at once to a running server ---
 
@@ -595,8 +638,8 @@ class ModbusServer:
                 tcp_server.server_bind()
                 tcp_server.server_activate()
             except BaseException as e:
-                # don't keep the listening socket open after a failed start (OSError, or a TypeError/OverflowError
-                # from bind() for an invalid host or port set after the constructor)
+                # don't keep the listening socket open after a failed start (OSError, or any other error, like a
+                # KeyboardInterrupt)
                 if tcp_server is not None:
                     tcp_server.server_close()
                 if isinstance(e, OSError):

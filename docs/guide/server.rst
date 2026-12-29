@@ -514,7 +514,8 @@ These settings can also be changed later, even while the server runs: ``allowed_
 ``idle_timeout`` are properties, a new value is checked like the constructor argument (``ValueError`` or ``TypeError``,
 nothing changed) and applies at once. A new ``allowed_hosts`` filters the next connections and closes the sessions of
 the clients it no longer allows; a lower ``max_connections`` only refuses (or evicts for) the next connections, the
-sessions over it are kept. ``allowed_hosts`` is a tuple: set a new value, never change it in place.
+sessions over it are kept. ``allowed_hosts`` is a tuple: set a new value, never change it in place. ``host``, ``port``,
+``no_block``, ``ipv6`` and ``dual_stack`` are properties too, checked the same way, but applied by the next ``start()``.
 
 .. code-block:: python
 
