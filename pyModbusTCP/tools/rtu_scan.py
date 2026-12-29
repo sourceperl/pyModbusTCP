@@ -45,7 +45,7 @@ $ mbtcp-rtu-scan -b 9600,19200 --parity E -a 1-10 --all /dev/ttyUSB0
 A slave with input registers only:
 $ mbtcp-rtu-scan -F 4 /dev/ttyUSB0
 
-Add -d (--debug) to log every RTU frame (Tx = request, Rx = answer). The
+Add --frames (-x) to show every RTU frame (Tx = request, Rx = answer). The
 RS-485 options are the ones of mbtcp-tcp2rtu (see its documentation).
 
 Exit status: 0 a slave is found, 1 no slave found or serial error, 2 invalid
@@ -71,6 +71,7 @@ from ..constants import (
 from ._common import (
     MAX_SLAVE_ADDRESS,
     SERIAL_MISSING_MSG,
+    add_log_args,
     add_rs485_args,
     add_version_arg,
     check_rs485_args,
@@ -102,6 +103,8 @@ from ._rtu import (
 )
 
 logger = logging.getLogger('mbtcp-rtu-scan')
+# the RTU frames, shown by --frames
+frames_logger = logging.getLogger('mbtcp-rtu-scan.frames')
 
 # from the most common to the least common
 BAUDRATES = (9600, 19200, 38400, 115200, 57600, 4800, 2400, 1200, 14400, 28800, 76800, 230400)
@@ -254,7 +257,7 @@ class Scanner:
         # the response time of the slave, plus the time to send the request and the response
         first_byte_timeout = self.timeout + (len(request.raw) + MAX_RESPONSE) * char_time
         port.reset_input_buffer()
-        logger.debug('RTU Tx %s', request)
+        frames_logger.debug('RTU Tx %s', request)
         port.write(request.raw)
         port.flush()
         frame = read_rtu_frame(port, first_byte_timeout, end_of_frame)
@@ -263,7 +266,7 @@ class Scanner:
             frame = frame[len(request.raw):] or read_rtu_frame(port, first_byte_timeout, end_of_frame)
         if not frame:
             return None
-        logger.debug('RTU Rx %s', hexdump(frame))
+        frames_logger.debug('RTU Rx %s', hexdump(frame))
         return Response(address, frame, self.is_response(ModbusRTUFrame(frame), address))
 
     def is_response(self, frame: ModbusRTUFrame, address: int) -> bool:
@@ -388,7 +391,7 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
                              f'min {MIN_EOF_DELAY:.3f} s)')
     parser.add_argument('--all', action='store_true',
                         help='then read every address with the settings found: the other slaves of the bus')
-    parser.add_argument('-d', '--debug', action='store_true', help='debug mode: log every RTU frame')
+    add_log_args(parser)
     add_rs485_args(parser)
     add_version_arg(parser)
     args = parser.parse_args(argv)
@@ -407,7 +410,8 @@ def print_hints(hints: list[str]) -> None:
 def scan(port: Serial, args: argparse.Namespace) -> int:
     """Find a slave, then the other slaves of the bus with --all: the exit status."""
     # the address in test on the line of its format: on a terminal only, and not with the frames of the debug log
-    scanner = Scanner(port, args.function, args.timeout, args.eof, live=sys.stdout.isatty() and not args.debug)
+    live = sys.stdout.isatty() and not (args.frames or args.debug)
+    scanner = Scanner(port, args.function, args.timeout, args.eof, live=live)
     formats = serial_formats(args)
     name = FUNCTIONS[args.function]
     print(f'probe request: read {name}s (function {args.function:#04x}) of {name} 0, response timeout '
@@ -433,7 +437,7 @@ def scan(port: Serial, args: argparse.Namespace) -> int:
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     # the frames are only logged in debug mode
-    setup_logging(args.debug, logger)
+    setup_logging(logger, debug=args.debug, frames=args.frames)
     port = None
     try:
         port = open_serial(args.device, bytesize=8)

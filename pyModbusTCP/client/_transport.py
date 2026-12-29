@@ -506,9 +506,10 @@ class ClientTransportMixin:
         # full modbus/TCP frame = [MBAP]PDU
         return mbap + pdu
 
-    def _debug_msg(self, msg: str) -> None:
+    def _debug_msg(self, msg: str, *, request_error: bool = False) -> None:
+        """Log a message, request_error: the error of a request (an attribute of the log record, for a filter)."""
         if logger.isEnabledFor(logging.DEBUG):
-            logger.debug(f'({self.host}:{self.port}:{self.unit_id}) {msg}')
+            logger.debug(f'({self.host}:{self.port}:{self.unit_id}) {msg}', extra={'request_error': request_error})
 
     def _on_tx_rx(self, frame: bytes, is_tx: bool) -> None:
         if frames_logger.isEnabledFor(logging.DEBUG):

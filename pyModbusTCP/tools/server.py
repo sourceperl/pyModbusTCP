@@ -43,6 +43,7 @@ from ._common import (
     DUAL_STACK_HELP,
     PORT_502_HELP,
     add_ipv6_host_prefix_arg,
+    add_log_args,
     add_version_arg,
     check_listen_args,
     idle_timeout,
@@ -163,7 +164,7 @@ def build_parser() -> argparse.ArgumentParser:
                         help='log every change of the coils and holding registers done by the clients (a write of more '
                              f'than {LOG_CHANGES_DETAIL_MAX} values: one line for all its changes). A write is '
                              'answered once logged, and the size of the log has no limit: rotate it')
-    parser.add_argument('-d', '--debug', action='store_true', help='debug mode (log every frame and session event)')
+    add_log_args(parser)
     add_version_arg(parser)
     return parser
 
@@ -204,7 +205,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     check_listen_args(parser, args)
-    setup_logging(args.debug, logger)
+    setup_logging(logger, debug=args.debug, frames=args.frames)
     store = MemoryStore()
     change_logger = ChangeLogger(store) if args.log_changes else None
     try:

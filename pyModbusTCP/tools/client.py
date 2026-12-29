@@ -21,6 +21,7 @@ $ mbtcp-client -H 192.168.1.10 write-read 0 20 22 1 -n 4                  # writ
 $ mbtcp-client -H 192.168.1.10 read-holding 0 -n 2 -T float32             # 2 float32 values: registers @0..3
 $ mbtcp-client -H 192.168.1.10 write-registers 0 3.14 -T float32 -B CDAB  # a float32, word swapped
 $ mbtcp-client -H 192.168.1.10 read-device-id
+$ mbtcp-client -H 192.168.1.10 --frames read-holding 0 -n 4               # show the frames too
 $ mbtcp-client --serial /dev/ttyUSB0 -b 19200 --parity E -u 5 read-holding 0 -n 4  # Modbus/RTU slave 5
 
 COMMANDS AND FUNCTION CODES
@@ -72,7 +73,7 @@ OUTPUT FORMATS (-f/--format)
 table  for a human: a header (server, request, response time) and a table. Each row shows the offset from the
        first address, then the address in decimal and hexadecimal. Registers are shown in hexadecimal, unsigned,
        signed, binary and ASCII; bits in a grid of 10 per row. With -i, the screen is refreshed in place and the
-       values that changed since the previous read are highlighted. With -d, the frames of the last request are
+       values that changed since the previous read are highlighted. With --frames, the frames of the last request are
        below the table (2> frames.log keeps them all in a file).
 plain  one line per item, "address value" (--hex and --signed choose the notation of the registers). With
        -T, the address is the one of the first register of the value, --hex gives the bits of the value.
@@ -132,6 +133,7 @@ from ._common import (
     MIN_EOF_DELAY,
     SERIAL_MISSING_MSG,
     add_ip_version_args,
+    add_log_args,
     add_rs485_args,
     add_version_arg,
     check_ip_version_args,
@@ -297,7 +299,7 @@ def build_parser() -> argparse.ArgumentParser:
                              '(default: 1)')
     parser.add_argument('-t', '--timeout', type=client_timeout, default=5.0,
                         help='request timeout in s, less than 3600 (default: 5.0)')
-    parser.add_argument('-d', '--debug', action='store_true', help='show the frames sent and received')
+    add_log_args(parser)
     add_version_arg(parser)
     add_serial_args(parser)
     sub = parser.add_subparsers(dest='command', required=True, metavar='COMMAND', parser_class=argparse.ArgumentParser,
@@ -571,7 +573,7 @@ class ReadResult:
 
 
 class LogBuffer(logging.Handler):
-    """Keep the log lines (the frames of -d) until the next refresh of the screen."""
+    """Keep the log lines (--frames, --debug) until the next refresh of the screen."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -601,7 +603,7 @@ class Output:
         self.format = ('table' if ansi else 'plain') if fmt == 'auto' else fmt
         no_color = getattr(args, 'no_color', False) or bool(os.environ.get('NO_COLOR'))
         self.style = Style(ansi and not no_color)
-        # with -i on a terminal, the table is redrawn in place, with the frames of -d below it (see capture_logs())
+        # with -i on a terminal, the table is redrawn in place, the logs below it (see capture_logs())
         self.live = self.format == 'table' and ansi and getattr(args, 'interval', None) is not None
         self.log = LogBuffer()
         unicode = can_encode(self.stream, '─·')
@@ -810,7 +812,7 @@ class Output:
 
     @contextlib.contextmanager
     def capture_logs(self) -> Iterator[None]:
-        """While the table is redrawn in place, the logs (the frames of -d) are a part of the screen: written on the
+        """While the table is redrawn in place, the logs (--frames, --debug) are a part of the screen: written on the
         same terminal, they would mix with the table. They still go to stderr if it is redirected (2> frames.log)."""
         if not self.live or not sys.stderr.isatty():
             yield
@@ -827,7 +829,8 @@ class Output:
         """The logs since the previous refresh, below the table: whole frames, on several lines if needed."""
         if not self.log.lines:
             return []
-        lines = ['', '  ' + self.style.bold('Frames of the last request' if self.args.debug else 'Log')]
+        title = 'Log' if self.args.debug else 'Frames'
+        lines = ['', '  ' + self.style.bold(f'{title} of the last request')]
         for text in self.log.lines:
             # (a line as wide as the terminal wraps on some of them)
             lines += textwrap.wrap(text, max(columns - 1, 20), initial_indent='  ', subsequent_indent=' ' * 6)
@@ -1048,6 +1051,22 @@ def error_txt(client: ModbusClient) -> str:
     return f'{msg}: {cause}' if cause else msg
 
 
+def not_request_error(record: logging.LogRecord) -> bool:
+    """Log filter: drop the error of a request logged by the library (-d), the command shows it (see error_txt())."""
+    return not getattr(record, 'request_error', False)
+
+
+@contextlib.contextmanager
+def hide_request_errors() -> Iterator[None]:
+    """Apply not_request_error() to the logs of the client."""
+    client_logger = logging.getLogger('pyModbusTCP.client')
+    client_logger.addFilter(not_request_error)
+    try:
+        yield
+    finally:
+        client_logger.removeFilter(not_request_error)
+
+
 def print_error(client: ModbusClient) -> None:
     print(f'error: {error_txt(client)}', file=sys.stderr)
 
@@ -1153,14 +1172,12 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     check_transport_args(parser, args)
     check_args(args)
-    setup_logging(False, logger, level=logging.WARNING, fmt='%(message)s')
-    # -d: the frames only, the error of a request is given with its cause (see error_txt())
-    logging.getLogger('pyModbusTCP.client.frames').setLevel(logging.DEBUG if args.debug else logging.NOTSET)
+    setup_logging(logger, debug=args.debug, frames=args.frames, level=logging.WARNING, fmt='%(message)s')
     try:
         client = make_client(args, parser)
         if client is None:
             return 1
-        with client:
+        with hide_request_errors(), client:
             ok = run_command(client, args)
     except (TypeError, ValueError) as e:
         # parameter refused by the library (unit id, address or number of items out of range...)

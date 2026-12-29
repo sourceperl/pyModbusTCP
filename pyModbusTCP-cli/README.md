@@ -53,6 +53,8 @@ mbtcp-client -p 5020 fc3 0 -n 4                 # the same, with the function co
 mbtcp-client -p 5020 write-registers 0 100 200 0x1234
 mbtcp-client -p 5020 write-read 0 20 22 1 -n 4  # write then read in one request (function 0x17)
 mbtcp-client -p 5020 write-coil 10 on
+# show the frames sent and received, in hexadecimal
+mbtcp-client -p 5020 --frames read-holding 0 -n 4
 # float32 values on 2 registers, word swapped (CDAB): -T/--type and -B/--byte-order
 mbtcp-client -p 5020 write-registers 20 3.14 -2.5 -T float32 -B CDAB
 mbtcp-client -p 5020 read-holding 20 -n 2 -T float32 -B CDAB

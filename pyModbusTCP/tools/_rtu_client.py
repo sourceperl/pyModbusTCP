@@ -153,23 +153,20 @@ class RTUClient(ModbusClient):
             if (frame.slave_address == self.unit_id and pdu[0] & 0x7f == func_code
                     and response_matches(self._request_pdu, pdu)):
                 break
-            self._frame_msg('frame ignored: not the response of the request')
+            self._debug_msg('frame ignored: not the response of the request')
         if pdu[0] & 0x80:
             raise ModbusExcept(pdu[1])
         if len(pdu) < min_len:
             raise RequestError(MB_FRAME_ERR, 'PDU length is too short for current request')
         return pdu
 
-    def _debug_msg(self, msg: str) -> None:
+    def _debug_msg(self, msg: str, *, request_error: bool = False) -> None:
         if logger.isEnabledFor(logging.DEBUG):
-            logger.debug(f'({self.device}:{self.unit_id}) {msg}')
-
-    def _frame_msg(self, msg: str) -> None:
-        if frames_logger.isEnabledFor(logging.DEBUG):
-            frames_logger.debug(f'({self.device}:{self.unit_id}) {msg}')
+            logger.debug(f'({self.device}:{self.unit_id}) {msg}', extra={'request_error': request_error})
 
     def _on_tx_rx(self, frame: bytes, is_tx: bool) -> None:
-        self._frame_msg(f'{"Tx" if is_tx else "Rx"} {hexdump(frame)}')
+        if frames_logger.isEnabledFor(logging.DEBUG):
+            frames_logger.debug(f'({self.device}:{self.unit_id}) {"Tx" if is_tx else "Rx"} {hexdump(frame)}')
         self.on_tx_rx(frame=frame, is_tx=is_tx)
 
 

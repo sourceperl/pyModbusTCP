@@ -382,9 +382,10 @@ class ModbusClient(ClientFunctionsMixin, ClientTransportMixin):
         if isinstance(_except, RequestError):
             self._last_error = _except.code
             self._last_error_cause = _except.message
-            self._debug_msg(_except.message)
+            self._debug_msg(_except.message, request_error=True)
         # on request modbus except
         elif isinstance(_except, ModbusExcept):
             self._last_error = MB_EXCEPT_ERR
             self._last_except = _except.code
-            self._debug_msg(f'modbus exception (code {self.last_except} "{self.last_except_as_txt}")')
+            self._debug_msg(f'modbus exception (code {self.last_except} "{self.last_except_as_txt}")',
+                            request_error=True)

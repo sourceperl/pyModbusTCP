@@ -140,10 +140,13 @@ For a board whose transceiver sends while RTS is not asserted (nRTS pin wired
 directly to the DE input):
 $ mbtcp-rtu2tcp --rs485 --rs485-rts-tx low --rs485-rts-rx high -a 30 /dev/ttyRS485
 
-Add -d (--debug) to log every RTU frame exchanged on the serial line, as a
+Add --frames (-x) to log every RTU frame exchanged on the serial line, as a
 hex dump (Rx = master to gateway, Tx = gateway to master), e.g.:
-    DEBUG [mbtcp-rtu2tcp            ] RTU Rx [8 bytes] 1E 03 00 00 00 01 8F 8D (CRC OK)
-    DEBUG [mbtcp-rtu2tcp            ] RTU Tx [7 bytes] 1E 03 02 12 34 4D F6
+    DEBUG [mbtcp-rtu2tcp.frames     ] RTU Rx [8 bytes] 1E 03 00 00 00 01 8F 8D (CRC OK)
+    DEBUG [mbtcp-rtu2tcp.frames     ] RTU Tx [7 bytes] 1E 03 02 12 34 4D F6
+and every Modbus/TCP frame exchanged with the server, e.g.:
+    DEBUG [pyModbusTCP.client.frames] (192.168.1.10:502:1) Tx [8F 8A 00 00 00 06 01] 03 00 00 00 01
+Add --debug (-d) for the other debug messages (-xd: both).
 
 See --help for all options.
 """
@@ -163,6 +166,7 @@ from ._common import (
     SERIAL_MISSING_MSG,
     FunctionFilter,
     add_ip_version_args,
+    add_log_args,
     add_rs485_args,
     add_version_arg,
     check_ip_version_args,
@@ -218,6 +222,8 @@ from ._rtu import (
 )
 
 logger = logging.getLogger("mbtcp-rtu2tcp")
+# the RTU frames, shown by --frames
+frames_logger = logging.getLogger('mbtcp-rtu2tcp.frames')
 
 # max number of broadcasts waiting for the server (the next ones are dropped): a master that sends broadcasts faster
 # than the server answers never builds a long backlog, and a request to the gateway never waits behind it for long
@@ -267,7 +273,7 @@ class SlaveSerialWorkerModel(SerialLink):
         self.serial_port.write(self.response.raw)
         self.serial_port.flush()
         # log sent items for debugging purposes
-        logger.debug('RTU Tx %s', hexdump(self.response.raw))
+        frames_logger.debug('RTU Tx %s', hexdump(self.response.raw))
 
     def run(self) -> None:
         """Serial worker process loop (returns after stop() is called)."""
@@ -290,7 +296,7 @@ class SlaveSerialWorkerModel(SerialLink):
                 self.response = ModbusRTUFrame()
                 crc_ok = self.request.is_valid
                 # log of received items for debugging purposes
-                logger.debug('RTU Rx %s (CRC %s)', hexdump(rx_raw), 'OK' if crc_ok else 'ERROR')
+                frames_logger.debug('RTU Rx %s (CRC %s)', hexdump(rx_raw), 'OK' if crc_ok else 'ERROR')
                 # just ignore current frame on CRC error
                 if not crc_ok:
                     continue
@@ -588,14 +594,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument('-u', '--unit-id', type=unit_id, default=1, help='server unit id, 0 to 255 (default: 1)')
     parser.add_argument('-t', '--timeout', type=client_timeout, default=1.0,
                         help='server timeout delay in s, less than 3600 (default: 1.0)')
-    parser.add_argument('-d', '--debug', action='store_true', help='debug mode: log every frame (RTU, TCP) and event')
+    add_log_args(parser)
     add_rs485_args(parser)
     add_version_arg(parser)
     args = parser.parse_args(argv)
     check_rs485_args(parser, args)
     check_ip_version_args(parser, args)
 
-    setup_logging(args.debug, logger)
+    setup_logging(logger, debug=args.debug, frames=args.frames)
 
     serial_port = None
     mbus_cli = None

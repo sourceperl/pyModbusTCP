@@ -81,7 +81,7 @@ Examples
     mbtcp-client -p 5020 read-holding 20 -n 2 -T float32 -B CDAB
 
     # read a device every second, show the frames of the last request below the table
-    mbtcp-client -H 192.168.1.10 -d read-input 0 -n 2 -i 1
+    mbtcp-client -H 192.168.1.10 --frames read-input 0 -n 2 -i 1
 
     # the same requests to the Modbus/RTU slave 5 of /dev/ttyUSB0, at 19200 baud 8E1 (no gateway)
     mbtcp-client --serial /dev/ttyUSB0 -b 19200 --parity E -u 5 read-holding 0 -n 4
@@ -224,9 +224,9 @@ every setting about 2 hours: give what you know.
     mbtcp-rtu-scan -b 9600,19200 --parity E -a 1-10 --all /dev/ttyUSB0
 
 On a terminal, the address in test is shown on the line of its setting. When no slave is found, the answers with a
-bad CRC or from another address are listed: something answers, with other settings, or the line is noisy. ``-d``
-logs every frame. Exit status: 0 a slave is found, 1 no slave found or serial error, 2 invalid parameter, 130
-interrupted.
+bad CRC or from another address are listed: something answers, with other settings, or the line is noisy.
+``--frames`` shows every frame. Exit status: 0 a slave is found, 1 no slave found or serial error, 2 invalid parameter,
+130 interrupted.
 
 .. warning::
 
@@ -283,6 +283,17 @@ until the port is free.
 
 On Linux and macOS, this is a lock (``flock``) on the device: it doesn't stop a program that never takes this lock. On
 Windows, the system refuses any second program.
+
+Frames and debug messages
+-------------------------
+
+Two options, the same for every tool, write on the standard error:
+
+- ``--frames`` (or ``-x``, like ``tcpdump -x``): the frames sent (Tx) and received (Rx), in hexadecimal,
+  Modbus/TCP and Modbus/RTU;
+- ``--debug`` (or ``-d``): the debug messages (sessions, refused requests, reconnections...), without the frames.
+
+``-xd`` gives both. The frames contain the values read and written: check a log before you share it.
 
 Commands of mbtcp-client and function codes
 -------------------------------------------
@@ -372,8 +383,8 @@ For ``write-read`` (function 0x17), the table has a ``Written`` column with the 
 
 With ``-i``, the table is refreshed in place (like ``watch``) and the values that changed are highlighted (and
 marked ``*``) for a few seconds. ``--no-color`` (or the ``NO_COLOR`` environment variable) turns the colors off.
-With ``-d``, the frames of the last request are shown below the table; ``2> frames.log`` keeps all of them in a file
-instead.
+With ``--frames``, the frames of the last request are shown below the table; ``2> frames.log`` keeps all of them in a
+file instead.
 
 ``-f/--format`` chooses another output, for a script:
 

@@ -221,12 +221,13 @@ For a board whose transceiver sends while RTS is not asserted (nRTS pin wired
 directly to the DE input):
 $ mbtcp-tcp2rtu --rs485 --rs485-rts-tx low --rs485-rts-rx high /dev/ttyRS485
 
-Add -d (--debug) to log every RTU frame exchanged on the serial line, as a
+Add --frames (-x) to log every RTU frame exchanged on the serial line, as a
 hex dump (Tx = gateway to slave, Rx = slave to gateway), e.g.:
-    DEBUG [mbtcp-tcp2rtu            ] RTU Tx [8 bytes] 01 03 00 00 00 01 84 0A
-    DEBUG [mbtcp-tcp2rtu            ] RTU Rx [7 bytes] 01 03 02 12 34 B5 33
+    DEBUG [mbtcp-tcp2rtu.frames     ] RTU Tx [8 bytes] 01 03 00 00 00 01 84 0A
+    DEBUG [mbtcp-tcp2rtu.frames     ] RTU Rx [7 bytes] 01 03 02 12 34 B5 33
 and every Modbus/TCP frame of the clients (Rx = client to gateway), e.g.:
     DEBUG [pyModbusTCP.server.frames] (192.168.1.20:52318) Rx [8F 8A 00 00 00 06 01] 03 00 00 00 01
+Add --debug (-d) for the other debug messages (-xd: both).
 
 See --help for all options.
 """
@@ -248,6 +249,7 @@ from ._common import (
     SERIAL_MISSING_MSG,
     FunctionFilter,
     add_ipv6_host_prefix_arg,
+    add_log_args,
     add_rs485_args,
     add_version_arg,
     check_listen_args,
@@ -323,6 +325,8 @@ from ._rtu import (
 )
 
 logger = logging.getLogger("mbtcp-tcp2rtu")
+# the RTU frames, shown by --frames
+frames_logger = logging.getLogger('mbtcp-tcp2rtu.frames')
 
 # requests waiting for the serial line, of all the client hosts, before the "gateway overloaded" exception is returned
 QUEUE_SIZE = 16
@@ -605,7 +609,7 @@ class TcpToRtuWorker(_rtu.SerialLink):
         port.reset_input_buffer()
         port.write(request)
         port.flush()
-        logger.debug('RTU Tx %s', hexdump(request))
+        frames_logger.debug('RTU Tx %s', hexdump(request))
         if request[0] == BROADCAST_ADDRESS:
             # no slave answers a broadcast: no wait for a response, the bus stays silent for broadcast_delay (the
             # interframe delay is added before the next frame)
@@ -626,7 +630,7 @@ class TcpToRtuWorker(_rtu.SerialLink):
             self._last_bus_activity = time.perf_counter()
             if not rx_raw:
                 continue
-            logger.debug('RTU Rx %s', hexdump(rx_raw))
+            frames_logger.debug('RTU Rx %s', hexdump(rx_raw))
             response = find_response(rx_raw, request_frame)
             if response:
                 return response
@@ -1045,14 +1049,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument('-e', '--eof', type=eof_delay, default=None,
                         help='serial end of frame delay in s (default: computed from baudrate, '
                              f'min {MIN_EOF_DELAY:.3f} s)')
-    parser.add_argument('-d', '--debug', action='store_true', help='debug mode: log every frame (RTU, TCP) and event')
+    add_log_args(parser)
     add_rs485_args(parser)
     add_version_arg(parser)
     args = parser.parse_args(argv)
     check_listen_args(parser, args)
     check_rs485_args(parser, args)
 
-    setup_logging(args.debug, logger)
+    setup_logging(logger, debug=args.debug, frames=args.frames)
 
     serial_port = None
     srv = None

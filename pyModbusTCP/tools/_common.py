@@ -47,10 +47,10 @@ PORT_502_HELP = ('see "Listen on the standard Modbus port 502 without root" in t
 LOG_FORMAT = '%(asctime)s.%(msecs)03d %(levelname)-8s [%(name)-25s] %(message)s'
 
 
-def setup_logging(debug: bool, tool_logger: logging.Logger, *, level: int = logging.INFO,
+def setup_logging(tool_logger: logging.Logger, *, debug: bool = False, frames: bool = False, level: int = logging.INFO,
                   fmt: str = LOG_FORMAT) -> None:
     """Configure the logs of a command line tool: timestamped lines on stderr (fmt), level (INFO by default), or
-    DEBUG with -d (every frame and session event of the library).
+    DEBUG with -d/--debug. The frames have their own loggers, shown with --frames/-x only (not by -d).
 
     The level is also set on the pyModbusTCP logger (the library) and on the logger of the tool (tool_logger, named
     after the command, like mbtcp-server: outside the pyModbusTCP hierarchy): it applies even when the root logger
@@ -59,6 +59,16 @@ def setup_logging(debug: bool, tool_logger: logging.Logger, *, level: int = logg
     logging.basicConfig(level=level, format=fmt, datefmt='%Y-%m-%d %H:%M:%S')
     for name in ('pyModbusTCP', tool_logger.name):
         logging.getLogger(name).setLevel(level)
+    for name in ('pyModbusTCP.client', 'pyModbusTCP.server', tool_logger.name):
+        logging.getLogger(f'{name}.frames').setLevel(logging.DEBUG if frames else logging.WARNING)
+
+
+def add_log_args(parser: argparse.ArgumentParser) -> None:
+    """Add the -x/--frames and -d/--debug options to a parser (see setup_logging())."""
+    parser.add_argument('-x', '--frames', action='store_true',
+                        help='show the frames sent (Tx) and received (Rx), in hex')
+    parser.add_argument('-d', '--debug', action='store_true',
+                        help='show the debug messages (not the frames: see --frames)')
 
 
 def version_text(prog: str) -> str:

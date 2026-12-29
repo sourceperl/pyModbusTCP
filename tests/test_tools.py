@@ -218,15 +218,6 @@ def test_client_errors(server: tuple[ModbusServer, int], capsys: pytest.CaptureF
     srv.read_only = True
     status, _, err = run_client(capsys, base + ['write-register', '0', '1'])
     assert status == 1 and err == 'error: modbus exception: exception 0x01 (illegal function)\n'
-    # -d: the frames, and nothing else of the library (the exception was decoded twice)
-    frames_logger = logging.getLogger('pyModbusTCP.client.frames')
-    try:
-        assert run_client(capsys, ['-d'] + base + ['write-register', '0', '1'])[0] == 1
-        records = [r for r in caplog.records if r.name.startswith('pyModbusTCP.client')]
-        assert [(r.name, r.getMessage().split()[1]) for r in records] == [(frames_logger.name, 'Tx'),
-                                                                          (frames_logger.name, 'Rx')]
-    finally:
-        frames_logger.setLevel(logging.NOTSET)
     # invalid parameters: exit status 2
     assert run_client(capsys, base + ['read-holding', '0', '-n', '200'])[0] == 2
     assert run_client(capsys, base + ['write-register', '0', '70000'])[0] == 2
@@ -358,15 +349,51 @@ def test_client_table_highlights_changes() -> None:
     assert out.errors == 1
 
 
+def test_client_frames_and_debug(server: tuple[ModbusServer, int], monkeypatch: pytest.MonkeyPatch,
+                                 capsys: pytest.CaptureFixture[str], caplog: pytest.LogCaptureFixture) -> None:
+    """-x shows the frames only, -d the other messages only, and the error of the command is never given twice."""
+    srv, port = server
+    srv.read_only = True
+    loggers = [logging.getLogger(name) for name in ('pyModbusTCP', 'pyModbusTCP.client.frames', 'mbtcp-client',
+                                                    'pyModbusTCP.server.frames')]
+    levels = [log.level for log in loggers]
+
+    def client_logs(options: list[str], tcp_port: int) -> list[str]:
+        caplog.clear()
+        args = options + ['-H', '127.0.0.1', '-p', str(tcp_port), 'fc6', '0', '1']
+        status, _, err = run_client(capsys, args)
+        assert status == 1 and err.count('error: ') == (1 if tcp_port == port else 2)  # "error: connect error: ..."
+        return [r.getMessage().split(') ')[1][:2] for r in caplog.records if r.name.startswith('pyModbusTCP.client')]
+
+    # a client that logs a debug message at each request
+    send_pdu = ModbusClient._send_pdu
+
+    def send_and_log(client: ModbusClient, pdu: bytes) -> None:
+        client._debug_msg('a message')
+        send_pdu(client, pdu)
+
+    monkeypatch.setattr(ModbusClient, '_send_pdu', send_and_log)
+    try:
+        assert client_logs([], port) == []
+        assert client_logs(['-x'], port) == ['Tx', 'Rx']
+        assert client_logs(['-d'], port) == ['a ']
+        assert client_logs(['-xd'], port) == ['a ', 'Tx', 'Rx']
+        assert client_logs(['-xd'], free_port()) == ['a ']
+    finally:
+        for log, level in zip(loggers, levels):
+            log.setLevel(level)
+
+
 @pytest.mark.parametrize('err_tty', [True, False])
 def test_client_live_frames(err_tty: bool, server: tuple[ModbusServer, int], monkeypatch: pytest.MonkeyPatch) -> None:
-    """-i and -d on a terminal: the frames are a part of the screen refreshed in place, not mixed with it."""
+    """-i and -x on a terminal: the frames are a part of the screen refreshed in place, not mixed with it."""
     class Terminal(io.StringIO):
         def isatty(self) -> bool:
             return True
 
     out, err = Terminal(), Terminal() if err_tty else io.StringIO()
     handler = logging.StreamHandler(err)
+    monkeypatch.setattr(logging.getLogger('pyModbusTCP.server'), 'propagate', False)  # the server of the test
     monkeypatch.setattr(logging.getLogger(), 'handlers', [handler])
     monkeypatch.setattr(sys, 'stdout', out)
     monkeypatch.setattr(sys, 'stderr', err)
@@ -382,13 +409,13 @@ def test_client_live_frames(err_tty: bool, server: tuple[ModbusServer, int], mon
         sleep(delay)
 
     monkeypatch.setattr(time, 'sleep', sleep_twice)
-    args = ['-H', '127.0.0.1', '-p', str(server[1]), '-d', 'fc3', '0', '-n', '30', '-i', '0.05', '--no-color']
+    args = ['-H', '127.0.0.1', '-p', str(server[1]), '-x', 'fc3', '0', '-n', '30', '-i', '0.05', '--no-color']
     loggers = [logging.getLogger(name) for name in ('', 'pyModbusTCP', 'pyModbusTCP.client.frames', 'mbtcp-client')]
     levels = [log.level for log in loggers]
     try:
         assert cli_tool.main(args) == 0
     finally:
-        # -d sets the debug level: not for the next tests
+        # -x sets the debug level: not for the next tests
         for log, level in zip(loggers, levels):
             log.setLevel(level)
     assert logging.getLogger().handlers == [handler]
@@ -527,17 +554,22 @@ def test_setup_logging_sets_the_tool_logger(module: str) -> None:
     tool_logger = importlib.import_module(f'pyModbusTCP.tools.{module}').logger
     names = ('pyModbusTCP', 'pyModbusTCP.server', tool_logger.name)
     root = logging.getLogger()
-    saved = [(logging.getLogger(n), logging.getLogger(n).level) for n in ('pyModbusTCP', tool_logger.name)]
+    frames = ('pyModbusTCP.client.frames', 'pyModbusTCP.server.frames', f'{tool_logger.name}.frames')
+    saved = [(logging.getLogger(n), logging.getLogger(n).level) for n in ('pyModbusTCP', tool_logger.name) + frames]
     saved_root = (root.level, root.handlers[:])
     handler = logging.NullHandler()
     try:
         root.addHandler(handler)
         root.setLevel(logging.WARNING)
-        setup_logging(True, tool_logger)
+        setup_logging(tool_logger, debug=True)
         assert [logging.getLogger(n).getEffectiveLevel() for n in names] == [logging.DEBUG] * 3
-        setup_logging(False, tool_logger)
+        assert not any(logging.getLogger(n).isEnabledFor(logging.DEBUG) for n in frames)  # -x only
+        setup_logging(tool_logger)
         assert [logging.getLogger(n).getEffectiveLevel() for n in names] == [logging.INFO] * 3
-        setup_logging(False, tool_logger, level=logging.WARNING)
+        setup_logging(tool_logger, frames=True)
+        assert [logging.getLogger(n).getEffectiveLevel() for n in names] == [logging.INFO] * 3
+        assert all(logging.getLogger(n).isEnabledFor(logging.DEBUG) for n in frames)
+        setup_logging(tool_logger, level=logging.WARNING)
         assert logging.getLogger(tool_logger.name).getEffectiveLevel() == logging.WARNING
         assert root.level == logging.WARNING  # the root logger of the application is left as it is
     finally:

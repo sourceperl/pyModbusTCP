@@ -334,15 +334,16 @@ Revision history for pyModbusTCP
     - Python 3.10 is not supported any more (breaking, requires-python >= 3.11), Python 3.15 declared (classifier) and
       tested by the CI.
     - tools: the serial port is opened in exclusive mode (breaking on Linux and macOS).
-    - mbtcp-client: with -i and -d on a terminal, the table is refreshed in place like without -d, the frames of the
+    - mbtcp-client: with -i on a terminal, the table is refreshed in place with --frames and -d too, the frames of the
       last request are below it (they were mixed with the tables, one after the other). A line wider than the
       terminal (the table of registers on 80 columns) is cut, it shifted the screen.
     - client, server: the frames are logged (DEBUG) on their own loggers, pyModbusTCP.client.frames and
       pyModbusTCP.server.frames (new, the server didn't log them), children of pyModbusTCP.client and
       pyModbusTCP.server: their level can be set apart.
-    - mbtcp-client: -d shows the frames only (a modbus exception was decoded twice), and an error is given with its
-      cause, with or without -d ("connect error: [Errno 111] Connection refused").
-    - mbtcp-server and mbtcp-tcp2rtu: -d logs the Modbus/TCP frames of the clients too.
+    - tools: new option --frames (-x) to show the frames (of mbtcp-server and of the Modbus/TCP side of mbtcp-tcp2rtu
+      too), --debug (-d) gives the other debug messages only (-xd: both).
+    - mbtcp-client: an error is given with its cause ("connect error: [Errno 111] Connection refused"), and once with
+      -d (a modbus exception was decoded twice).
     - tools: the frames of the serial line are in uppercase in the logs, like the ones of Modbus/TCP.
     - tools/code_audit.sh: new check pyright, run by default (a second type checker, the one of Pylance in VS Code).
     - gateways: they stop within about 5 s, whatever the timeout -t.

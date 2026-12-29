@@ -365,7 +365,8 @@ the ``DEBUG`` level, it gives the frames too, unless their logger has its own le
 
 The frames contain the values read and written: check a log before you share it.
 
-The ``mbtcp-client`` :doc:`command line tool <tools>` (option ``-d``) gives the same trace without writing any code.
+The ``mbtcp-client`` :doc:`command line tool <tools>` (option ``--frames``) gives the same trace without
+writing any code.
 
 Migrating from 0.3
 ------------------
