@@ -334,6 +334,9 @@ Revision history for pyModbusTCP
     - Python 3.10 is not supported any more (breaking, requires-python >= 3.11), Python 3.15 declared (classifier) and
       tested by the CI.
     - tools: the serial port is opened in exclusive mode (breaking on Linux and macOS).
+    - mbtcp-client: with -i and -d on a terminal, the table is refreshed in place like without -d, the frames of the
+      last request are below it (they were mixed with the tables, one after the other). A line wider than the
+      terminal (the table of registers on 80 columns) is cut, it shifted the screen.
     - tools/code_audit.sh: new check pyright, run by default (a second type checker, the one of Pylance in VS Code).
     - gateways: they stop within about 5 s, whatever the timeout -t.
     - gateways: the messages of a lost serial port (I/O error, failed reopen, reopened) and of a serial worker that

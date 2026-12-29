@@ -3,6 +3,7 @@
 import argparse
 import contextlib
 import importlib
+import io
 import logging
 import os
 import queue
@@ -195,7 +196,6 @@ def test_csv_text(text: str, cell: str) -> None:
 def test_client_device_id_csv_no_formula(capsys: pytest.CaptureFixture[str]) -> None:
     """A read-device-id text is never a formula in the csv output (CWE-1236)."""
     import csv
-    import io
     srv = ModbusServer(host='127.0.0.1', port=0, no_block=True,
                        device_id=DeviceIdentification(vendor_name=b'=HYPERLINK("http://evil","x")',
                                                       product_code=b'@SUM(1)', major_minor_revision=b'1.0'))
@@ -332,7 +332,6 @@ def test_client_table(server: tuple[ModbusServer, int], capsys: pytest.CaptureFi
 def test_client_table_highlights_changes() -> None:
     """With -i, the values changed since the previous read are marked (a "*" without colors)."""
     import argparse
-    import io
 
     args = argparse.Namespace(host='localhost', port=502, unit_id=1, command='read-holding', address=0,
                               number=2, interval=1.0, debug=False, format='table', no_color=True, hex=False,
@@ -347,6 +346,54 @@ def test_client_table_highlights_changes() -> None:
     assert marks == [' ', '*']
     out.read_error('connect error')
     assert out.errors == 1
+
+
+@pytest.mark.parametrize('err_tty', [True, False])
+def test_client_live_frames(err_tty: bool, server: tuple[ModbusServer, int], monkeypatch: pytest.MonkeyPatch) -> None:
+    """-i and -d on a terminal: the frames are a part of the screen refreshed in place, not mixed with it."""
+    class Terminal(io.StringIO):
+        def isatty(self) -> bool:
+            return True
+
+    out, err = Terminal(), Terminal() if err_tty else io.StringIO()
+    handler = logging.StreamHandler(err)
+    monkeypatch.setattr(logging.getLogger(), 'handlers', [handler])
+    monkeypatch.setattr(sys, 'stdout', out)
+    monkeypatch.setattr(sys, 'stderr', err)
+    monkeypatch.setattr(cli_tool, 'enable_ansi', lambda stream: True)
+    monkeypatch.setenv('COLUMNS', '60')
+    monkeypatch.setenv('LINES', '24')
+    sleep = time.sleep
+
+    def sleep_twice(delay: float) -> None:
+        # Ctrl-C after the second read (the server sleeps too, in its own threads)
+        if threading.current_thread() is threading.main_thread() and out.getvalue().count('\x1b[H') == 2:
+            raise KeyboardInterrupt
+        sleep(delay)
+
+    monkeypatch.setattr(time, 'sleep', sleep_twice)
+    args = ['-H', '127.0.0.1', '-p', str(server[1]), '-d', 'fc3', '0', '-n', '30', '-i', '0.05', '--no-color']
+    loggers = [logging.getLogger(name) for name in ('', 'pyModbusTCP', 'mbtcp-client')]
+    levels = [log.level for log in loggers]
+    try:
+        assert cli_tool.main(args) == 0
+    finally:
+        # -d sets the debug level: not for the next tests
+        for log, level in zip(loggers, levels):
+            log.setLevel(level)
+    assert logging.getLogger().handlers == [handler]
+    screens = out.getvalue().split('\x1b[H')[1:]
+    assert len(screens) == 2
+    for screen in screens:
+        lines = screen.replace('\x1b[K', '').replace('\x1b[J\x1b[?7h', '').replace('\x1b[?7l', '').splitlines()
+        assert lines[0].startswith('read-holding (FC 03)') and len(lines) == 23
+        assert any('more lines' in line for line in lines)  # the table is cut, not the frames
+        frames = lines[lines.index('  Frames of the last request') + 1:] if err_tty else []
+        assert [line.split()[1] for line in frames if line.startswith('  (')] == (['Tx', 'Rx'] if err_tty else [])
+        assert all(len(line) < 60 for line in frames)
+        assert ' '.join(frames).count(' 00') >= (60 if err_tty else 0)  # the whole response
+    # stderr redirected: all the frames go there, only
+    assert err.getvalue().count(' Rx ') == (0 if err_tty else 2)
 
 
 def test_client_values() -> None:

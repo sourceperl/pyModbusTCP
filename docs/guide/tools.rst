@@ -80,7 +80,7 @@ Examples
     mbtcp-client -p 5020 write-registers 20 3.14 -2.5 -T float32 -B CDAB
     mbtcp-client -p 5020 read-holding 20 -n 2 -T float32 -B CDAB
 
-    # read a device every second, show the frames
+    # read a device every second, show the frames of the last request below the table
     mbtcp-client -H 192.168.1.10 -d read-input 0 -n 2 -i 1
 
     # the same requests to the Modbus/RTU slave 5 of /dev/ttyUSB0, at 19200 baud 8E1 (no gateway)
@@ -372,6 +372,8 @@ For ``write-read`` (function 0x17), the table has a ``Written`` column with the 
 
 With ``-i``, the table is refreshed in place (like ``watch``) and the values that changed are highlighted (and
 marked ``*``) for a few seconds. ``--no-color`` (or the ``NO_COLOR`` environment variable) turns the colors off.
+With ``-d``, the frames of the last request are shown below the table; ``2> frames.log`` keeps all of them in a file
+instead.
 
 ``-f/--format`` chooses another output, for a script:
 

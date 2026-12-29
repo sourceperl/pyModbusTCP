@@ -72,7 +72,8 @@ OUTPUT FORMATS (-f/--format)
 table  for a human: a header (server, request, response time) and a table. Each row shows the offset from the
        first address, then the address in decimal and hexadecimal. Registers are shown in hexadecimal, unsigned,
        signed, binary and ASCII; bits in a grid of 10 per row. With -i, the screen is refreshed in place and the
-       values that changed since the previous read are highlighted.
+       values that changed since the previous read are highlighted. With -d, the frames of the last request are
+       below the table (2> frames.log keeps them all in a file).
 plain  one line per item, "address value" (--hex and --signed choose the notation of the registers). With
        -T, the address is the one of the first register of the value, --hex gives the bits of the value.
 csv    "timestamp,address,value" lines, with a header line. A text of read-device-id that a spreadsheet
@@ -89,6 +90,7 @@ exception...), 2 invalid parameter, 130 request interrupted by Ctrl-C.
 """
 
 import argparse
+import contextlib
 import csv
 import datetime
 import json
@@ -97,8 +99,9 @@ import math
 import os
 import shutil
 import sys
+import textwrap
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from typing import NoReturn, TextIO
 
@@ -567,6 +570,25 @@ class ReadResult:
         return tuple(self.registers[index * self.step:(index + 1) * self.step])
 
 
+class LogBuffer(logging.Handler):
+    """Keep the log lines (the frames of -d) until the next refresh of the screen."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.lines: list[str] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.lines.append(self.format(record))
+
+
+def cut_lines(lines: list[str], max_nb: int, style: Style) -> list[str]:
+    """At most max_nb lines, the last one tells how many are hidden."""
+    if len(lines) <= max_nb:
+        return lines
+    hidden = len(lines) - (max_nb - 1)
+    return lines[:max_nb - 1] + [style.dim(f'... {hidden} more lines (enlarge the terminal)')]
+
+
 class Output:
     """Print the results of the commands in the format chosen by -f/--format."""
 
@@ -579,9 +601,9 @@ class Output:
         self.format = ('table' if ansi else 'plain') if fmt == 'auto' else fmt
         no_color = getattr(args, 'no_color', False) or bool(os.environ.get('NO_COLOR'))
         self.style = Style(ansi and not no_color)
-        # with -i on a terminal, the table is redrawn in place (not with -d: the frames dumps would mix with it)
-        self.live = (self.format == 'table' and ansi and getattr(args, 'interval', None) is not None
-                     and not args.debug)
+        # with -i on a terminal, the table is redrawn in place, with the frames of -d below it (see capture_logs())
+        self.live = self.format == 'table' and ansi and getattr(args, 'interval', None) is not None
+        self.log = LogBuffer()
         unicode = can_encode(self.stream, '─·')
         self.rule_char = '─' if unicode else '-'
         self.sep = ' · ' if unicode else ' | '
@@ -786,14 +808,40 @@ class Output:
         lines.append('  ' + s.dim(f'{on} on, {len(values) - on} off'))
         return lines
 
+    @contextlib.contextmanager
+    def capture_logs(self) -> Iterator[None]:
+        """While the table is redrawn in place, the logs (the frames of -d) are a part of the screen: written on the
+        same terminal, they would mix with the table. They still go to stderr if it is redirected (2> frames.log)."""
+        if not self.live or not sys.stderr.isatty():
+            yield
+            return
+        root = logging.getLogger()
+        handlers = root.handlers[:]
+        root.handlers[:] = [self.log]
+        try:
+            yield
+        finally:
+            root.handlers[:] = handlers
+
+    def log_lines(self, columns: int) -> list[str]:
+        """The logs since the previous refresh, below the table: whole frames, on several lines if needed."""
+        if not self.log.lines:
+            return []
+        lines = ['', '  ' + self.style.bold('Frames of the last request' if self.args.debug else 'Log')]
+        for text in self.log.lines:
+            # (a line as wide as the terminal wraps on some of them)
+            lines += textwrap.wrap(text, max(columns - 1, 20), initial_indent='  ', subsequent_indent=' ' * 6)
+        self.log.lines.clear()
+        return lines
+
     def render_screen(self, lines: list[str]) -> None:
         if self.live:
             # redraw from the top left corner (no flicker), cut what doesn't fit in the terminal
-            height = shutil.get_terminal_size().lines
-            if len(lines) > height - 1:
-                hidden = len(lines) - (height - 2)
-                lines = lines[:height - 2] + [self.style.dim(f'... {hidden} more lines (enlarge the terminal)')]
-            self.write('\x1b[H' + ''.join(line + '\x1b[K\n' for line in lines) + '\x1b[J')
+            size = shutil.get_terminal_size()
+            log = cut_lines(self.log_lines(size.columns), size.lines // 2, self.style)
+            lines = cut_lines(lines, size.lines - 1 - len(log), self.style) + log
+            # (no automatic wrap meanwhile, ESC[?7l: a line too long would take two rows and shift the screen)
+            self.write('\x1b[?7l\x1b[H' + ''.join('\x1b[K' + line + '\n' for line in lines) + '\x1b[J\x1b[?7h')
         else:
             if self.reads > 1 or self.errors:
                 lines = [''] + lines
@@ -1007,13 +1055,14 @@ def run_command(client: ModbusClient, args: argparse.Namespace, out: Output | No
     if args.command == 'read-device-id':
         return do_device_id(client, args, out)
     if args.command.startswith('read-'):
-        while True:
-            ok = do_read(client, args, out)
-            if args.interval is None:
-                return ok
-            if not ok:
-                out.read_error(error_txt(client))
-            time.sleep(args.interval)
+        with out.capture_logs():
+            while True:
+                ok = do_read(client, args, out)
+                if args.interval is None:
+                    return ok
+                if not ok:
+                    out.read_error(error_txt(client))
+                time.sleep(args.interval)
     if args.command == 'write-read':
         return do_write_read(client, args, out)
     return do_write(client, args, out)
