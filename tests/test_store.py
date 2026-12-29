@@ -82,8 +82,11 @@ class TestMemoryStore(unittest.TestCase):
 
         memory = MemoryStore(16)
         for store in (memory, ReadOnly(memory)):
-            for args, name in (((None,), 'listener'), (('on_change',), 'listener'), ((listener, 'no'), 'app_writes'),
-                               ((listener, 1), 'app_writes'), ((listener, True, None), 'threaded')):
+            # (Any: wrong types on purpose)
+            cases: list[tuple[tuple[Any, ...], str]] = [
+                ((None,), 'listener'), (('on_change',), 'listener'), ((listener, 'no'), 'app_writes'),
+                ((listener, 1), 'app_writes'), ((listener, True, None), 'threaded')]
+            for args, name in cases:
                 with self.subTest(store=store, args=args), self.assertRaisesRegex(TypeError, f'^{name} must be'):
                     store.subscribe(*args)
         self.assertEqual(memory._listeners, [])
@@ -676,9 +679,12 @@ class TestMappedRanges(unittest.TestCase):
             return [0] * count
 
         store = MemoryStore(16)
-        for args, name in (((1.5, 1, read), 'address'), ((True, 1, read), 'address'), (('1', 1, read), 'address'),
-                           ((1, 1.0, read), 'count'), ((1, True, read), 'count'), ((1, 1, None), 'read'),
-                           ((1, 1, [0]), 'read'), ((1, 1, read, 'write'), 'write')):
+        # (Any: wrong types on purpose)
+        cases: list[tuple[tuple[Any, ...], str]] = [
+            ((1.5, 1, read), 'address'), ((True, 1, read), 'address'), (('1', 1, read), 'address'),
+            ((1, 1.0, read), 'count'), ((1, True, read), 'count'), ((1, 1, None), 'read'),
+            ((1, 1, [0]), 'read'), ((1, 1, read, 'write'), 'write')]
+        for args, name in cases:
             with self.subTest(args=args), self.assertRaisesRegex(TypeError, f'^{name} must be'):
                 store.map(H, *args)
         self.assertEqual(store._maps[H], [])
