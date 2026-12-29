@@ -187,13 +187,13 @@ def long_list_to_word(val_list: list[int], big_endian: bool = True, long_long: b
     word_list = []
     # populate 16 bits word_list with 32 or 64 bits value of val_list
     for val in val_list:
-        block_l = [val & 0xffff, (val >> 16) & 0xffff]
+        word_block = [val & 0xffff, (val >> 16) & 0xffff]
         if long_long:
-            block_l.append((val >> 32) & 0xffff)
-            block_l.append((val >> 48) & 0xffff)
+            word_block.append((val >> 32) & 0xffff)
+            word_block.append((val >> 48) & 0xffff)
         if big_endian:
-            block_l.reverse()
-        word_list.extend(block_l)
+            word_block.reverse()
+        word_list.extend(word_block)
     # return long list
     return word_list
 
@@ -320,14 +320,16 @@ def crc16(frame: bytes) -> int:
     :rtype: int
     """
     crc = 0xFFFF
-    for item in frame:
-        next_byte = item
-        crc ^= next_byte
-        for _ in range(8):
-            lsb = crc & 1
-            crc >>= 1
-            if lsb:
-                crc ^= 0xA001
+    for byte in frame:
+        crc = _crc16_update(crc, byte)
+    return crc
+
+
+def _crc16_update(crc: int, byte: int) -> int:
+    """The CRC16 of a frame with one more byte (0xFFFF: the one of an empty frame)."""
+    crc ^= byte
+    for _ in range(8):
+        crc = (crc >> 1) ^ 0xA001 if crc & 1 else crc >> 1
     return crc
 
 
@@ -481,6 +483,17 @@ def _unpack_bits(data: bytes, count: int) -> list[bool]:
     for byte in data[:byte_length(count)]:
         bits.extend(_BYTE_TO_BITS[byte])
     return bits[:count]
+
+
+def _validate_bool(value: object, name: str) -> bool:
+    """A flag (a setting of the client or the server, an option of a request): a bool only.
+
+    0/1, a numpy bool, a string or None are refused (TypeError): a flag is never guessed from another type. The coil
+    values are data, not flags: they also accept integers, like 0 and 1 (see _to_bool()).
+    """
+    if not isinstance(value, bool):
+        raise TypeError(f'{name} must be a bool')
+    return value
 
 
 def _to_bool(value: Any, name: str) -> bool:

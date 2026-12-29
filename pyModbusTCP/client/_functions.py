@@ -1,4 +1,4 @@
-""" pyModbusTCP client: the Modbus functions (build the request PDU, decode the reply PDU). """
+""" pyModbusTCP client: the Modbus functions (build the request PDU, decode the response PDU). """
 
 import struct
 from collections.abc import Iterable
@@ -30,6 +30,7 @@ from ..utils import (
     _to_int,
     _to_int_list,
     _unpack_bits,
+    _validate_bool,
     byte_length,
 )
 from ._common import (
@@ -39,8 +40,8 @@ from ._common import (
     MAX_WRITE_READ_REGS,
     MAX_WRITE_REGS,
 )
-from ._errors import InternalError, NetworkError
-from ._validators import check_addr_nb, check_regs_values, validate_flag
+from ._errors import InternalError, RequestError
+from ._validators import check_addr_nb, check_regs_values
 from .device_id import DeviceIdentificationResponse
 
 
@@ -52,7 +53,7 @@ def _decode_regs(data: bytes, count: int) -> list[int]:
 class ClientFunctionsMixin:
     """Modbus functions of ModbusClient (one public method per function code).
 
-    Each method checks its arguments, builds the request PDU, sends it with _req_pdu() and decodes the reply PDU.
+    Each method checks its arguments, builds the request PDU, sends it with _req_pdu() and decodes the response PDU.
     On error, the method returns None (or False) and the error is available with last_error/last_except.
     """
 
@@ -65,18 +66,18 @@ class ClientFunctionsMixin:
     def custom_request(self, pdu: bytes | bytearray, *, broadcast: bool = False) -> bytes | None:
         """Send a custom modbus request.
 
-        The reply must have the same function code (or the same with the exception flag): otherwise it is an error.
+        The response must have the same function code (or the same with the exception flag): otherwise it is an error.
 
         With broadcast=True, the request is sent to the unit id 0 (a write to every slave of a serial line, through
-        a TCP to RTU gateway) without waiting for a reply: it returns the PDU sent (there is no reply PDU). Only for
-        a function that writes data (0x05, 0x06, 0x0F, 0x10, 0x15, 0x16): ValueError otherwise.
+        a TCP to RTU gateway) without waiting for a response: it returns the PDU sent (there is no response PDU). Only
+        for a function that writes data (0x05, 0x06, 0x0F, 0x10, 0x15, 0x16): ValueError otherwise.
 
         :param pdu: a modbus PDU (protocol data unit) of 1 to 253 bytes: function code followed by the request data
             (the function code is not checked, a code with the exception flag set (0x80 to 0xFF) is sent as is,
-            but its reply can't be accepted: it's always a function code mismatch error)
+            but its response can't be accepted: it's always a function code mismatch error)
         :type pdu: bytes or bytearray
         :param broadcast: send to the unit id 0 (every slave of a serial line, through a TCP to RTU gateway), without
-            waiting for a reply: the PDU sent once the request is sent (default: False); a write function only
+            waiting for a response: the PDU sent once the request is sent (default: False); a write function only
         :type broadcast: bool
         :returns: modbus frame PDU or None if error
         :rtype: bytes or None
@@ -87,7 +88,7 @@ class ClientFunctionsMixin:
         pdu = bytes(pdu)
         if not 1 <= len(pdu) <= MAX_PDU_SIZE:
             raise ValueError(f'pdu length out of range (valid from 1 to {MAX_PDU_SIZE} bytes)')
-        if validate_flag(broadcast, 'broadcast'):
+        if _validate_bool(broadcast, 'broadcast'):
             if pdu[0] not in BROADCAST_FUNCTION_CODES:
                 raise ValueError(f'function 0x{pdu[0]:02X} can\'t be broadcast (no reply: only a write function)')
             return pdu if self._broadcast_req(pdu) else None
@@ -108,10 +109,10 @@ class ClientFunctionsMixin:
             byte_count = rx_pdu[1]
             # bits PDU part
             rx_pdu_bits = rx_pdu[2:]
-            # check rx_byte_count: exactly the bytes of the bits requested (more is the reply of another request,
-            # like a late reply relayed by a gateway), and the size of the buffer
+            # check rx_byte_count: exactly the bytes of the bits requested (more is the response of another request,
+            # like a late response relayed by a gateway), and the size of the buffer
             if byte_count != byte_length(count) or byte_count != len(rx_pdu_bits):
-                raise NetworkError(MB_FRAME_ERR, 'rx byte count mismatch')
+                raise RequestError(MB_FRAME_ERR, 'rx byte count mismatch')
             # return bits list
             return _unpack_bits(rx_pdu_bits, count)
         # handle error during request
@@ -132,29 +133,29 @@ class ClientFunctionsMixin:
 
     @staticmethod
     def _decode_regs_reply(rx_pdu: bytes, count: int) -> list[int]:
-        """Decode a [func code, byte count, registers...] reply PDU (functions 0x03, 0x04 and 0x17)."""
+        """Decode a [func code, byte count, registers...] response PDU (functions 0x03, 0x04 and 0x17)."""
         # extract field "byte count"
         byte_count = rx_pdu[1]
         # frame with regs value
         f_regs = rx_pdu[2:]
-        # check rx_byte_count: exactly the requested number of registers (more is the reply of another request, like a
-        # late reply relayed by a gateway), and a consistent buffer size
+        # check rx_byte_count: exactly the requested number of registers (more is the response of another request, like
+        # a late response relayed by a gateway), and a consistent buffer size
         if byte_count != 2 * count or byte_count != len(f_regs):
-            raise NetworkError(MB_FRAME_ERR, 'rx byte count mismatch')
+            raise RequestError(MB_FRAME_ERR, 'rx byte count mismatch')
         # return registers list
         return _decode_regs(f_regs, count)
 
     def _write_req(self, tx_pdu: bytes, addr: int, value: int) -> bool:
-        """Send a write request and check that the reply echoes the [address, value or quantity] of the request."""
+        """Send a write request and check that the response echoes the [address, value or quantity] of the request."""
         try:
             rx_pdu = self._req_pdu(tx_pdu=tx_pdu, rx_min_len=5)
-            # exactly [function code, address, value or quantity]: more is not this reply (like a padded one, or
+            # exactly [function code, address, value or quantity]: more is not this response (like a padded one, or
             # another frame relayed by a gateway), as for the reads
             if len(rx_pdu) != 5:
-                raise NetworkError(MB_FRAME_ERR, 'rx byte count mismatch')
+                raise RequestError(MB_FRAME_ERR, 'rx byte count mismatch')
             resp_addr, resp_value = struct.unpack('>HH', rx_pdu[1:5])
             if resp_addr != addr or resp_value != value:
-                raise NetworkError(MB_FRAME_ERR, 'server reply does not match the request')
+                raise RequestError(MB_FRAME_ERR, 'server reply does not match the request')
             return True
         # handle error during request
         except InternalError as e:
@@ -256,9 +257,9 @@ class ClientFunctionsMixin:
             tx_pdu = struct.pack('BBBB', ENCAPSULATED_INTERFACE_TRANSPORT,
                                  MEI_TYPE_READ_DEVICE_ID, read_code, object_id)
             rx_pdu = self._req_pdu(tx_pdu=tx_pdu, rx_min_len=7)
-            # the reply must echo the MEI type and the read device id code of the request
+            # the response must echo the MEI type and the read device id code of the request
             if rx_pdu[1] != MEI_TYPE_READ_DEVICE_ID or rx_pdu[2] != read_code:
-                raise NetworkError(MB_FRAME_ERR, 'server reply does not match the request')
+                raise RequestError(MB_FRAME_ERR, 'server reply does not match the request')
             # init response object for populate it
             response = DeviceIdentificationResponse()
             # extract fields
@@ -271,19 +272,19 @@ class ClientFunctionsMixin:
             for _ in range(nb_of_objs):
                 # an object header is 2 bytes (id + length), followed by length bytes
                 if pdu_offset + 2 > len(rx_pdu):
-                    raise NetworkError(MB_FRAME_ERR, 'rx byte count mismatch')
+                    raise RequestError(MB_FRAME_ERR, 'rx byte count mismatch')
                 obj_id = rx_pdu[pdu_offset]
                 obj_len = rx_pdu[pdu_offset + 1]
                 obj_value = rx_pdu[pdu_offset + 2:pdu_offset + 2 + obj_len]
                 if obj_len != len(obj_value):
-                    raise NetworkError(MB_FRAME_ERR, 'rx byte count mismatch')
+                    raise RequestError(MB_FRAME_ERR, 'rx byte count mismatch')
                 # set offset to next object
                 pdu_offset += 2 + obj_len
                 # add result to request list
                 response.objects_by_id[obj_id] = obj_value
-            # nothing after the last object (more is not this reply, like another frame relayed by a gateway)
+            # nothing after the last object (more is not this response, like another frame relayed by a gateway)
             if pdu_offset != len(rx_pdu):
-                raise NetworkError(MB_FRAME_ERR, 'rx byte count mismatch')
+                raise RequestError(MB_FRAME_ERR, 'rx byte count mismatch')
             return response
         # handle error during request
         except InternalError as e:
@@ -298,7 +299,7 @@ class ClientFunctionsMixin:
         :param value: the coil value to write
         :type value: bool
         :param broadcast: send to the unit id 0 (every slave of a serial line, through a TCP to RTU gateway), without
-            waiting for a reply: True once the request is sent (default: False)
+            waiting for a response: True once the request is sent (default: False)
         :type broadcast: bool
         :returns: True if write ok
         :rtype: bool
@@ -312,7 +313,7 @@ class ClientFunctionsMixin:
         value_raw = 0xff00 if value else 0x0000
         # make request
         tx_pdu = struct.pack('>BHH', WRITE_SINGLE_COIL, address, value_raw)
-        if validate_flag(broadcast, 'broadcast'):
+        if _validate_bool(broadcast, 'broadcast'):
             return self._broadcast_req(tx_pdu)
         return self._write_req(tx_pdu, address, value_raw)
 
@@ -324,7 +325,7 @@ class ClientFunctionsMixin:
         :param value: the register value to write (0 to 65535)
         :type value: int
         :param broadcast: send to the unit id 0 (every slave of a serial line, through a TCP to RTU gateway), without
-            waiting for a reply: True once the request is sent (default: False)
+            waiting for a response: True once the request is sent (default: False)
         :type broadcast: bool
         :returns: True if write ok
         :rtype: bool
@@ -338,7 +339,7 @@ class ClientFunctionsMixin:
             raise ValueError('value out of range (valid from 0 to 65535)')
         # make request
         tx_pdu = struct.pack('>BHH', WRITE_SINGLE_REGISTER, address, value)
-        if validate_flag(broadcast, 'broadcast'):
+        if _validate_bool(broadcast, 'broadcast'):
             return self._broadcast_req(tx_pdu)
         return self._write_req(tx_pdu, address, value)
 
@@ -350,7 +351,7 @@ class ClientFunctionsMixin:
         :param values: the coil values to write, 1 to 1968 (any iterable of bool or int)
         :type values: list
         :param broadcast: send to the unit id 0 (every slave of a serial line, through a TCP to RTU gateway), without
-            waiting for a reply: True once the request is sent (default: False)
+            waiting for a response: True once the request is sent (default: False)
         :type broadcast: bool
         :returns: True if write ok
         :rtype: bool
@@ -364,7 +365,7 @@ class ClientFunctionsMixin:
         tx_pdu = struct.pack('>BHHB', WRITE_MULTIPLE_COILS, address, len(values), len(pdu_coils_part))
         tx_pdu += pdu_coils_part
         # make request
-        if validate_flag(broadcast, 'broadcast'):
+        if _validate_bool(broadcast, 'broadcast'):
             return self._broadcast_req(tx_pdu)
         return self._write_req(tx_pdu, address, len(values))
 
@@ -376,7 +377,7 @@ class ClientFunctionsMixin:
         :param values: the register values to write, 1 to 123 (any iterable of int, 0 to 65535)
         :type values: list
         :param broadcast: send to the unit id 0 (every slave of a serial line, through a TCP to RTU gateway), without
-            waiting for a reply: True once the request is sent (default: False)
+            waiting for a response: True once the request is sent (default: False)
         :type broadcast: bool
         :returns: True if write ok
         :rtype: bool
@@ -391,7 +392,7 @@ class ClientFunctionsMixin:
         tx_pdu = struct.pack('>BHHB', WRITE_MULTIPLE_REGISTERS, address, len(values), len(pdu_regs_part))
         tx_pdu += pdu_regs_part
         # make request
-        if validate_flag(broadcast, 'broadcast'):
+        if _validate_bool(broadcast, 'broadcast'):
             return self._broadcast_req(tx_pdu)
         return self._write_req(tx_pdu, address, len(values))
 

@@ -531,7 +531,6 @@ class Output:
         self.previous: list[object] | None = None
         # offset of an item -> time of its last change (time.monotonic()), for the highlights of the table
         self.changed_at: dict[int, float] = {}
-        self.last_good: float | None = None
         self.last_result: ReadResult | None = None
         self.reads = 0
         self.errors = 0
@@ -772,7 +771,6 @@ class Output:
             lines += self.bit_table(res) if is_bits else self.register_table(res)
             self.render_screen(lines)
         self.previous = keys
-        self.last_good = res.timestamp
         self.last_result = res
 
     def read_error(self, msg: str) -> None:

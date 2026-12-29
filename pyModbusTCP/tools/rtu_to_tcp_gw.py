@@ -13,7 +13,7 @@ available on the network.
 
 The script is a Modbus/RTU *slave* on the serial side and a Modbus/TCP
 *client* on the network side. It translates each request from one protocol to
-the other and returns the answer to the master. It is the reverse of
+the other and returns the response to the master. It is the reverse of
 mbtcp-tcp2rtu::
 
      serial line              this modbus gateway                     network
@@ -30,18 +30,18 @@ HOW A REQUEST IS PROCESSED
    gateway (-a), or to address 0 (broadcast) when --allow-broadcast is set.
    Frames for other addresses are ignored: they are meant for other slaves
    of the same bus. So is a frame with an invalid function code (0, or 0x80
-   to 0xFF: the exception flag of a reply).
+   to 0xFF: the exception flag of a response).
    A function out of --functions gets exception 0x01 "Illegal Function" and is
    never sent to the server (see ACCESS CONTROL). Nor is a request of a
    standard function that is not exactly the size of its fields: it gets
    exception 0x03 "Illegal Data Value" (a broadcast is dropped).
 4. The PDU (function code + data) is kept unchanged and sent to the Modbus/TCP
    server (with unit id -u).
-5. The server answer PDU is checked against the request (for the standard
+5. The server response PDU is checked against the request (for the standard
    functions: the size of the data read, the echo of a write, exactly the
    objects of a read device identification, an exception of 2 bytes), then
    wrapped in an RTU frame (slave address in front, CRC16 at the end) and
-   written on the serial line. An answer with bytes after its fields is never
+   written on the serial line. A response with bytes after its fields is never
    written: a slave that ends a frame by its size would take them for a hidden
    request (to any slave of the bus); the master gets exception 0x0B.
    A broadcast request is relayed to the server but never answered.
@@ -66,7 +66,7 @@ the functions of a vendor). --functions sets this list (like --functions
 1,2,3,4,6,16, or "all" with a warning at startup), --read-only only relays
 the read functions (0x01 to 0x04, 0x2B/0x0E) and ignores the broadcasts.
 A broadcast (with --allow-broadcast) is only relayed for a write function of
-this list (0x05, 0x06, 0x0F, 0x10, 0x15, 0x16): a read without answer has no
+this list (0x05, 0x06, 0x0F, 0x10, 0x15, 0x16): a read without response has no
 meaning.
 A request of a standard function (0x01 to 0x07, 0x0B, 0x0C, 0x0F to 0x11, 0x14
 to 0x18, 0x2B/0x0E) must have exactly the size of its fields, with --functions
@@ -83,7 +83,7 @@ ERRORS SEEN BY THE RTU MASTER
 - A request of a standard function that is not exactly the size of its fields:
   exception 0x03 "Illegal Data Value", from the gateway itself.
 - The Modbus/TCP server is unreachable, doesn't answer before the timeout
-  (-t), or its answer is not consistent with the request (see step 5):
+  (-t), or its response is not consistent with the request (see step 5):
   exception 0x0B "Gateway Target Device Failed To Respond".
 - The relay thread can't be started (no thread left, the resources of the
   host are exhausted): exception 0x0A "Gateway Path Unavailable" at once
@@ -108,14 +108,14 @@ LIMITATIONS
 -----------
 - The gateway acts as one single RTU slave: it answers to one address only (-a).
 - Requests are served one at a time, as the serial line is.
-- The content of an answer is only checked for the standard functions (0x01
-  to 0x06, 0x0F, 0x10, 0x16, 0x17, 0x2B/0x0E): the answer of another function
+- The content of a response is only checked for the standard functions (0x01
+  to 0x06, 0x0F, 0x10, 0x16, 0x17, 0x2B/0x0E): the response of another function
   (diagnostics 0x08, a vendor function, with --functions) is written as is,
   only relay them from a server that you trust with the serial line.
 
 USAGE
 -----
-Open /dev/ttyUSB0 at 115200 bauds and relay RTU requests for slave address 30
+Open /dev/ttyUSB0 at 115200 baud and relay RTU requests for slave address 30
 to the Modbus/TCP server running on localhost:502:
 $ mbtcp-rtu2tcp --baudrate 115200 --address 30 /dev/ttyUSB0
 
@@ -180,7 +180,7 @@ from ._common import (
 )
 
 try:
-    from serial import PARITY_EVEN, PARITY_NONE, PARITY_ODD, Serial, serialutil
+    from serial import Serial, serialutil
 except ModuleNotFoundError as _exc:
     # pyserial is optional: give the way to install it instead of a bare "No module named 'serial'"
     if _exc.name != 'serial':
@@ -201,9 +201,9 @@ from ..constants import (
 from ..server._common import LogThrottle, flush_log_throttles
 from ._rtu import (
     BROADCAST_ADDRESS,
-    MAX_RTU_FRAME,
     MAX_SLAVE_ADDRESS,
     MIN_EOF_DELAY,
+    PARITIES,
     RECONNECT_DELAY,
     SERIAL_IO_ERRORS,
     STOP_DELAY,
@@ -212,6 +212,7 @@ from ._rtu import (
     SerialLink,
     hexdump,
     open_serial,
+    read_rtu_frame,
     request_size_ok,
     response_matches,
 )
@@ -252,28 +253,6 @@ class SlaveSerialWorkerModel(SerialLink):
         # the input buffer is flushed after each reopen (and at start)
         self._flush_pending = True
 
-    def _receive_frame(self) -> bytes:
-        """Wait for a frame on the serial line.
-
-        :return: raw frame received, empty if nothing received yet (idle poll delay elapsed)
-        :raises serialutil.SerialException: on serial I/O error
-        """
-        port = self.serial_port
-        # wait for the first byte of data (periodically wake up to check the stop flag)
-        port.timeout = STOP_POLL_DELAY
-        rx_raw: bytes = port.read(1)
-        # if ok, wait for the remaining until the line is silent for end of frame delay.
-        # Note: pyserial ignores inter_byte_timeout on POSIX, and read(n) waits for n bytes
-        # or the full timeout, so read what is already buffered (or 1 byte) in a loop.
-        if rx_raw:
-            port.timeout = self.end_of_frame
-            while len(rx_raw) < MAX_RTU_FRAME:
-                rx_chunk = port.read(min(max(port.in_waiting, 1), MAX_RTU_FRAME - len(rx_raw)))
-                if not rx_chunk:
-                    break
-                rx_raw += rx_chunk
-        return rx_raw
-
     def _send_response(self) -> None:
         """Write the response frame (if set) on the serial line, unless the master has not waited for it."""
         if not self.response.is_set:
@@ -303,7 +282,7 @@ class SlaveSerialWorkerModel(SerialLink):
                     self.serial_port.reset_input_buffer()
                     self._flush_pending = False
                 # receive from serial
-                rx_raw = self._receive_frame()
+                rx_raw = read_rtu_frame(self.serial_port, STOP_POLL_DELAY, self.end_of_frame)
                 if not rx_raw:
                     continue
                 # init a new transaction
@@ -510,7 +489,7 @@ class RtuToTcpWorker(SlaveSerialWorkerModel):
                 return None, EXP_GATEWAY_TARGET_DEVICE_FAILED_TO_RESPOND
             return resp_pdu, 0
         # the server answered with a modbus exception (like 0x0B, a slave behind it doesn't answer): pass it as is to
-        # the master. Not an error of the gateway but the usual life of a network, like no answer in time: debug only
+        # the master. Not an error of the gateway but the usual life of a network, like no response in time: debug only
         if cli.last_error == MB_EXCEPT_ERR and cli.last_except:
             logger.debug('Modbus/TCP exception 0x%02X (%s) for function 0x%02X', cli.last_except,
                          cli.last_except_as_txt, pdu[0])
@@ -549,8 +528,8 @@ class RtuToTcpWorker(SlaveSerialWorkerModel):
             # request for another slave of the bus
             logger.debug('Frame for slave %d ignored (gateway is slave %d)', req.slave_address, self.slave_address)
             return
-        # function codes are 1 to 127: 0 or a code with the exception flag (0x80 to 0xFF, the reply of a slave) is not a
-        # request, never relayed nor answered
+        # function codes are 1 to 127: 0 or a code with the exception flag (0x80 to 0xFF, the response of a slave) is
+        # not a request, never relayed nor answered
         if not 0x01 <= req.function_code <= 0x7F:
             self._refused('invalid function code')
             return
@@ -623,11 +602,10 @@ def main(argv: list[str] | None = None) -> int:
     serial_worker = None
     try:
         # init serial port
-        logger.info('Open serial port %s at %d bauds (%d%s%s)',
+        logger.info('Open serial port %s at %d baud (%d%s%s)',
                     args.device, args.baudrate, args.bytesize, args.parity, args.stopbits)
         serial_port = open_serial(args.device, baudrate=args.baudrate, bytesize=args.bytesize,
-                                  parity={'N': PARITY_NONE, 'E': PARITY_EVEN, 'O': PARITY_ODD}[args.parity],
-                                  stopbits=args.stopbits)
+                                  parity=PARITIES[args.parity], stopbits=args.stopbits)
         rs485 = setup_rs485(serial_port, args)
         if rs485 is not None:
             logger.info('RS-485 mode: %s', rs485.text())

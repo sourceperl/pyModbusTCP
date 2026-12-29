@@ -5,7 +5,7 @@ class InternalError(Exception):
     """ Base of the internal errors of a request (turned into last_error by the client). """
 
 
-class NetworkError(InternalError):
+class RequestError(InternalError):
     """ Network or frame error: code is a MB_xxx_ERR constant. """
 
     def __init__(self, code: int, message: str, *, retryable: bool = False):

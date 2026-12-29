@@ -13,11 +13,11 @@ try:
     # main read loop
     while True:
         # read 10 bits (= coils) at address 0, store result in coils list
-        coils_l = c.read_coils(0, 10)
+        coils = c.read_coils(0, 10)
 
         # if success display registers
-        if coils_l:
-            print(f'coil ad #0 to 9: {coils_l}')
+        if coils:
+            print(f'coil ad #0 to 9: {coils}')
         else:
             print('unable to read coils')
 

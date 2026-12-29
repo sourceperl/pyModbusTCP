@@ -81,7 +81,7 @@ Examples
     # read a device every second, show the frames
     mbtcp-client -H 192.168.1.10 -d read-input-regs 0 -n 2 -i 1
 
-    # the same requests to the Modbus/RTU slave 5 of /dev/ttyUSB0, at 19200 bauds 8E1 (no gateway)
+    # the same requests to the Modbus/RTU slave 5 of /dev/ttyUSB0, at 19200 baud 8E1 (no gateway)
     mbtcp-client --serial /dev/ttyUSB0 -b 19200 --parity E -u 5 read-holding 0 -n 4
 
     # TCP clients of the 192.168.1.0/24 network can read (only) the RTU slaves of /dev/ttyUSB0
@@ -217,7 +217,7 @@ every setting about 2 hours: give what you know.
 
 .. code-block:: bash
 
-    # at 9600 or 19200 bauds, even parity only, slaves 1 to 10, then the other slaves of the bus
+    # at 9600 or 19200 baud, even parity only, slaves 1 to 10, then the other slaves of the bus
     mbtcp-rtu-scan -b 9600,19200 --parity E -a 1-10 --all /dev/ttyUSB0
 
 On a terminal, the address in test is shown on the line of its setting. When no slave is found, the answers with a

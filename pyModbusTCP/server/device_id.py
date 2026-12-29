@@ -42,7 +42,7 @@ class DeviceIdentification:
         :type objects_id: dict
         """
         # private
-        self._objs_d: dict[int, bytes] = {}
+        self._objects: dict[int, bytes] = {}
         self._objs_lock = Lock()
         # default values
         self.vendor_name = vendor_name
@@ -70,7 +70,7 @@ class DeviceIdentification:
         if isinstance(key, bool) or not isinstance(key, int):
             raise TypeError('key must be an int')
         with self._objs_lock:
-            return self._objs_d[key]
+            return self._objects[key]
 
     def __setitem__(self, key: int, value: bytes) -> None:
         if isinstance(key, bool) or not isinstance(key, int):
@@ -81,7 +81,7 @@ class DeviceIdentification:
             if len(value) > self.MAX_OBJECT_SIZE:
                 raise ValueError(f'object value is too long (max {self.MAX_OBJECT_SIZE} bytes)')
             with self._objs_lock:
-                self._objs_d[key] = value
+                self._objects[key] = value
         else:
             raise ValueError('key not in valid range (0 to 255)')
 
@@ -90,7 +90,7 @@ class DeviceIdentification:
         if isinstance(key, bool):
             return False
         with self._objs_lock:
-            return key in self._objs_d
+            return key in self._objects
 
     @property
     def conformity_level(self) -> int:
@@ -101,7 +101,7 @@ class DeviceIdentification:
         The objects 0x03 to 0x06 always exist (empty by default): the level is at least 0x82.
         """
         with self._objs_lock:
-            last_id = max(self._objs_d, default=0)
+            last_id = max(self._objects, default=0)
         if last_id >= 0x80:
             return 0x83
         return 0x82 if last_id >= 0x03 else 0x81
@@ -191,10 +191,10 @@ class DeviceIdentification:
         self[6] = value
 
     def items(self, start: int = 0x00, end: int = 0xff) -> list[tuple[int, bytes]]:
-        items_l = []
+        items = []
         for obj_id in range(start, end + 1):
             try:
-                items_l.append((obj_id, self[obj_id]))
+                items.append((obj_id, self[obj_id]))
             except KeyError:
                 pass
-        return items_l
+        return items

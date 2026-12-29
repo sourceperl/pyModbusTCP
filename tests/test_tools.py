@@ -587,9 +587,10 @@ def test_server_privileged_port_one_message(caplog: pytest.LogCaptureFixture) ->
 def test_rtu_scan_exception_names() -> None:
     """Every exception code has its name, unknown for a code out of the specification."""
     pytest.importorskip('serial')
-    from pyModbusTCP.tools.rtu_scan import Answer
+    from pyModbusTCP.tools.rtu_scan import Response
     for code, name in ((0x02, 'illegal data address'), (0x0A, 'gateway path unavailable'), (0x55, 'unknown')):
-        assert Answer(1, rtu_frame(1, bytes([0x83, code])), valid=True).describe() == f'exception {code:#04x} ({name})'
+        response = Response(1, rtu_frame(1, bytes([0x83, code])), valid=True)
+        assert response.describe() == f'exception {code:#04x} ({name})'
 
 
 # --- mbtcp-tcp2rtu ---
@@ -902,7 +903,7 @@ def test_tcp2rtu_worker_not_responding_log(monkeypatch: pytest.MonkeyPatch, capl
 
 
 class LowBaudrateSerial(SilentSerial):
-    """A serial port at 1200 bauds (8E1): writing a frame takes its time on the line, and a frame of MAX_RTU_FRAME
+    """A serial port at 1200 baud (8E1): writing a frame takes its time on the line, and a frame of MAX_RTU_FRAME
     chars (noise, or a late reply of another slave: not the response) starts just before the end of the timeout."""
     baudrate, parity = 1200, 'E'
     char_time = 11 / 1200
@@ -945,7 +946,7 @@ class LowBaudrateSerial(SilentSerial):
 
 
 def test_tcp2rtu_long_exchange_low_baudrate() -> None:
-    """At 1200 bauds, a request of 255 bytes, then a frame of 256 bytes read to its end from the end of the timeout,
+    """At 1200 baud, a request of 255 bytes, then a frame of 256 bytes read to its end from the end of the timeout,
     hold the line ~4.7 s: within max_exchange_time(), a request waiting meanwhile (another host) is not given up
     (0x0A), nor this one (the test takes ~8 s)."""
     pytest.importorskip('serial')
@@ -2626,7 +2627,7 @@ def test_rtu2tcp_filters() -> None:
 # --- mbtcp-rtu-scan ---
 
 class SlavesSerial:
-    """A serial port with Modbus/RTU slaves that only answer at 19200 bauds, 8E1: slave 17 has holding register 0 =
+    """A serial port with Modbus/RTU slaves that only answer at 19200 baud, 8E1: slave 17 has holding register 0 =
     1234 and coil 0 on, slave 5 answers every read with exception 0x02. Options: a local echo, a noise answered at
     19200 8N1, and baud rates refused by the port.
     """
@@ -2829,11 +2830,10 @@ def test_client_serial_invalid_args(args: list[str], error: str, capsys: pytest.
     assert error in err
 
 
-def test_rtu_scan_frame_bounded() -> None:
-    """S10 of the audit: a line that never goes silent can't hold the scan, a frame is MAX_RTU_FRAME bytes at most."""
+def test_rtu_frame_bounded() -> None:
+    """S10 of the audit: a line that never goes silent can't hold the tools, a frame is MAX_RTU_FRAME bytes at most."""
     pytest.importorskip('serial')
-    from pyModbusTCP.tools import rtu_scan
-    from pyModbusTCP.tools._rtu import MAX_RTU_FRAME
+    from pyModbusTCP.tools._rtu import MAX_RTU_FRAME, read_rtu_frame
 
     class EndlessSerial(SilentSerial):
         """A line that always has bytes to read."""
@@ -2842,8 +2842,7 @@ def test_rtu_scan_frame_bounded() -> None:
         def read(self, size: int = 1) -> bytes:
             return b'\x55' * size
 
-    scanner = rtu_scan.Scanner(EndlessSerial())  # type: ignore[arg-type]
-    assert len(scanner.read_frame(0.1, 0.01)) == MAX_RTU_FRAME
+    assert len(read_rtu_frame(EndlessSerial(), 0.1, 0.01)) == MAX_RTU_FRAME  # type: ignore[arg-type]
 
 
 @pytest.mark.parametrize('args', [['--functions', '1,3', '--read-only'], ['--functions', '0x80'],
@@ -2927,8 +2926,8 @@ def test_rtu_scan_answer_size() -> None:
     for function, pdu, expected in cases:
         scanner = rtu_scan.Scanner(SilentSerial(), function=function)  # type: ignore[arg-type]
         frame = ModbusRTUFrame(rtu_frame(7, bytes.fromhex(pdu)))
-        assert scanner.is_answer(frame, 7) is expected, (function, pdu)
-    assert not rtu_scan.Scanner(SilentSerial()).is_answer(  # type: ignore[arg-type]
+        assert scanner.is_response(frame, 7) is expected, (function, pdu)
+    assert not rtu_scan.Scanner(SilentSerial()).is_response(  # type: ignore[arg-type]
         ModbusRTUFrame(rtu_frame(8, bytes.fromhex('03021234'))), 7)
 
 

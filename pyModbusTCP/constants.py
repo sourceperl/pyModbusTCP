@@ -35,7 +35,7 @@ WRITE_FUNCTION_CODES = (WRITE_SINGLE_COIL, WRITE_SINGLE_REGISTER, WRITE_MULTIPLE
 # its fallback handler (an unknown function may write: diagnostics 0x08, a private function...)
 READ_FUNCTION_CODES = (READ_COILS, READ_DISCRETE_INPUTS, READ_HOLDING_REGISTERS, READ_INPUT_REGISTERS,
                        ENCAPSULATED_INTERFACE_TRANSPORT)
-# the functions that can be broadcast (unit id 0): they write data and need no reply (not 0x17, it reads too)
+# the functions that can be broadcast (unit id 0): they write data and need no response (not 0x17, it reads too)
 BROADCAST_FUNCTION_CODES = (WRITE_SINGLE_COIL, WRITE_SINGLE_REGISTER, WRITE_MULTIPLE_COILS, WRITE_MULTIPLE_REGISTERS,
                             WRITE_FILE_RECORD, MASK_WRITE_REGISTER)
 # max quantity of items of a request, from the Modbus specification (a PDU of at most 253 bytes)

@@ -12,7 +12,7 @@ devices wired on a serial line (RS-485 / RS-232, directly or via a USB adapter).
 
 The script is a Modbus/TCP *server* on the network side and a Modbus/RTU
 *master* on the serial side. It translates each request from one protocol to
-the other and returns the answer to the client::
+the other and returns the response to the client::
 
        network                  this modbus gateway              serial line
     --------------       --------------------------------       -------------
@@ -28,11 +28,11 @@ HOW A REQUEST IS PROCESSED
 3. The frame is put in a queue. A single worker sends the frames one by one on
    the serial line (an RTU bus allows only one conversation at a time) and
    waits for the slave answer.
-4. The answer is checked (CRC, same slave address, same function code, and a
+4. The response is checked (CRC, same slave address, same function code, and a
    content consistent with the request: the size of the data read, the echo
    of a write), the address and CRC are removed, and the PDU is sent back to
    the TCP client. An RTU frame has no transaction id: a frame that is not
-   the answer of the request (like a late reply of a slave to a previous
+   the response of the request (like a late response of a slave to a previous
    request) is ignored, and the gateway keeps listening until the timeout.
    These frames are logged (once per 10 s at most): a slave that answers
    late needs a longer timeout (-t).
@@ -46,7 +46,7 @@ request for 0x05, 0x06, 0x15 and 0x16, the address and quantity for 0x0F and
 0x10). The client never waits for a timeout. After the write, the bus stays
 silent for --broadcast-delay (default 0.1 s): the slaves execute the request
 before the next frame. Only these write functions can be broadcast (exception
-0x01 for the others: a read has no meaning without an answer), and only if
+0x01 for the others: a read has no meaning without a response), and only if
 they are relayed (0x15 is not in the default list of --functions).
 A broadcast is checked like a slave would check it (its size, the value of
 0x05, the quantity and the byte count of 0x0F and 0x10, the end of its range
@@ -69,7 +69,7 @@ ERRORS SEEN BY THE TCP CLIENT
   function that is not exactly the size of its fields) or 0x0A "Gateway
   Path Unavailable" (unit id 0 without --allow-broadcast, or reserved unit id
   248 to 255).
-- No valid answer from the slave before the timeout (-t): Modbus exception
+- No valid response from the slave before the timeout (-t): Modbus exception
   0x0B "Gateway Target Device Failed To Respond".
 - More than 16 requests waiting, more than 2 requests of the same client host
   waiting or in progress, or serial worker unavailable: Modbus exception 0x0A
@@ -136,7 +136,7 @@ the fallback handler of ModbusServer), so it applies its own filters:
   identification 0x2B/0x0E) and refuses the broadcasts: a shortcut for
   --functions, the two options are exclusive.
 - A request with an invalid function code (0, or 0x80 to 0xFF: the exception
-  flag of a reply) is never written on the bus: exception 0x01.
+  flag of a response) is never written on the bus: exception 0x01.
 - A request of a standard function (0x01 to 0x07, 0x0B, 0x0C, 0x0F to 0x11,
   0x14 to 0x18, 0x2B/0x0E) is written on the bus only if it has exactly the
   size of its fields (with --functions all too): exception 0x03 otherwise.
@@ -176,9 +176,9 @@ LIMITATIONS
   reported (a pyModbusTCP client can also send it with broadcast=True, that
   doesn't wait for this response).
 - Throughput is limited by the serial line: requests are served one at a time.
-- The content of an answer is only checked for the standard functions (0x01
-  to 0x06, 0x0F, 0x10, 0x16, 0x17, 0x2B/0x0E). A reply later than the
-  timeout, with exactly the shape of the answer of the next request to the
+- The content of a response is only checked for the standard functions (0x01
+  to 0x06, 0x0F, 0x10, 0x16, 0x17, 0x2B/0x0E). A response later than the
+  timeout, with exactly the shape of the response of the next request to the
   same slave (same function and same quantity), can't be told apart from
   it: set -t above the response time of the slowest slave.
 
@@ -192,7 +192,7 @@ on the standard Modbus port 502 without root" in the pyModbusTCP examples
 README).
 The user also needs access to the serial port (on Debian: group "dialout").
 
-Open /dev/ttyUSB0 at 115200 bauds and relay Modbus/TCP requests (on localhost,
+Open /dev/ttyUSB0 at 115200 baud and relay Modbus/TCP requests (on localhost,
 port 502) to RTU slave(s):
 $ mbtcp-tcp2rtu --baudrate 115200 /dev/ttyUSB0
 
@@ -263,7 +263,7 @@ from ._common import (
 )
 
 try:
-    from serial import PARITY_EVEN, PARITY_NONE, PARITY_ODD, Serial, serialutil
+    from serial import Serial, serialutil
 except ModuleNotFoundError as _exc:
     # pyserial is optional: give the way to install it instead of a bare "No module named 'serial'"
     if _exc.name != 'serial':
@@ -302,17 +302,20 @@ from ..server._common import (
 )
 from ..server._validators import validate_ipv6_host_prefix
 from ..server.session import always_connected
+from ..utils import _crc16_update
 from . import _rtu
 from ._rtu import (
     BROADCAST_ADDRESS,
     MAX_RTU_FRAME,
     MAX_SLAVE_ADDRESS,
     MIN_EOF_DELAY,
+    PARITIES,
     SERIAL_IO_ERRORS,
     STOP_DELAY,
     STOP_POLL_DELAY,
     hexdump,
     open_serial,
+    read_rtu_frame,
     request_size_ok,
     response_matches,
 )
@@ -323,7 +326,7 @@ logger = logging.getLogger("mbtcp-tcp2rtu")
 QUEUE_SIZE = 16
 # pending requests (waiting for the serial line or in progress) of a single client host: a host can't fill the queue
 MAX_PENDING_PER_HOST = 2
-# the functions that can be broadcast (BROADCAST_FUNCTION_CODES: writes, no answer from the slaves) -> size of their
+# the functions that can be broadcast (BROADCAST_FUNCTION_CODES: writes, no response from the slaves) -> size of their
 # normal response, the start of the request (None: the whole request, an echo)
 BROADCAST_FUNCTIONS: dict[int, int | None] = {
     WRITE_SINGLE_COIL: 5, WRITE_SINGLE_REGISTER: 5, WRITE_MULTIPLE_COILS: 5, WRITE_MULTIPLE_REGISTERS: 5,
@@ -374,7 +377,7 @@ def broadcast_error(pdu: bytes) -> int:
 def find_response(raw: bytes, request: 'CheckedRTUFrame') -> bytes:
     """Return the response of request in the bytes received, empty if there is none.
 
-    Usually raw is one frame. It may also be two frames read as one (a late reply of a slave followed too closely
+    Usually raw is one frame. It may also be two frames read as one (a late response of a slave followed too closely
     by the response): the cut is searched where a prefix has a valid CRC.
     """
     if CheckedRTUFrame(raw).is_response_to(request):
@@ -382,9 +385,7 @@ def find_response(raw: bytes, request: 'CheckedRTUFrame') -> bytes:
     # incremental CRC of the prefixes: a cut is only tried after a prefix with a valid CRC (a frame end)
     crc = 0xFFFF
     for index, byte in enumerate(raw[:-4], start=1):
-        crc ^= byte
-        for _ in range(8):
-            crc = (crc >> 1) ^ 0xA001 if crc & 1 else crc >> 1
+        crc = _crc16_update(crc, byte)
         if crc == 0 and index >= 4:
             for part in (raw[:index], raw[index:]):
                 if CheckedRTUFrame(part).is_response_to(request):
@@ -583,15 +584,15 @@ class TcpToRtuWorker(_rtu.SerialLink):
         return True
 
     def _transaction(self, request: bytes) -> bytes:
-        """Send a request frame on the serial line and return the raw answer.
+        """Send a request frame on the serial line and return the raw response.
 
-        RTU frames have no transaction id: a frame that is not the response of this request (a late reply of a
+        RTU frames have no transaction id: a frame that is not the response of this request (a late response of a
         slave to a previous request, a corrupted frame) is ignored, and the gateway keeps listening for the right one
-        until the timeout (at most STOP_DELAY once the stop is asked). A late reply with exactly the shape of the
+        until the timeout (at most STOP_DELAY once the stop is asked). A late response with exactly the shape of the
         response (same function, same quantity) can't be told apart from it: the timeout must be longer than the
         response time of the slave.
 
-        :return: raw frame of the response, empty if no valid answer before timeout
+        :return: raw frame of the response, empty if no valid response before timeout
         :raises serialutil.SerialException: on serial I/O error
         """
         port = self.serial_port
@@ -604,7 +605,7 @@ class TcpToRtuWorker(_rtu.SerialLink):
         port.flush()
         logger.debug('RTU Tx %s', hexdump(request))
         if request[0] == BROADCAST_ADDRESS:
-            # no slave answers a broadcast: no wait for an answer, the bus stays silent for broadcast_delay (the
+            # no slave answers a broadcast: no wait for a response, the bus stays silent for broadcast_delay (the
             # interframe delay is added before the next frame)
             self._last_bus_activity = time.perf_counter() + self.broadcast_delay
             logger.debug('RTU broadcast, bus silent for %.3f s', self.broadcast_delay)
@@ -619,7 +620,7 @@ class TcpToRtuWorker(_rtu.SerialLink):
                 deadline = min(deadline, time.monotonic() + STOP_DELAY)
                 continue
             # wake up to check the stop flag: a signal handler doesn't end a read
-            rx_raw = self._read_frame(min(remaining, STOP_POLL_DELAY))
+            rx_raw = read_rtu_frame(self.serial_port, min(remaining, STOP_POLL_DELAY), self.end_of_frame)
             self._last_bus_activity = time.perf_counter()
             if not rx_raw:
                 continue
@@ -632,26 +633,6 @@ class TcpToRtuWorker(_rtu.SerialLink):
                                   'last %(frame)s', frame=hexdump(rx_raw))
         logger.debug('RTU Rx timeout, no valid answer')
         return b''
-
-    def _read_frame(self, timeout: float) -> bytes:
-        """Wait at most timeout seconds for the first byte of a frame, then read it until the line is silent.
-
-        :return: raw bytes received, empty if nothing before timeout
-        """
-        port = self.serial_port
-        port.timeout = timeout
-        rx_raw: bytes = port.read(1)
-        # if ok, wait for the remaining until the line is silent for end of frame delay.
-        # Note: pyserial ignores inter_byte_timeout on POSIX, and read(n) waits for n bytes
-        # or the full timeout, so read what is already buffered (or 1 byte) in a loop.
-        if rx_raw:
-            port.timeout = self.end_of_frame
-            while len(rx_raw) < MAX_RTU_FRAME:
-                rx_chunk = port.read(min(max(port.in_waiting, 1), MAX_RTU_FRAME - len(rx_raw)))
-                if not rx_chunk:
-                    break
-                rx_raw += rx_chunk
-        return rx_raw
 
     def loop(self) -> None:
         """Serial worker main loop (returns after stop() is called)."""
@@ -706,7 +687,7 @@ class TcpToRtuWorker(_rtu.SerialLink):
             rtu_query.dropped = True
             return False
         if rtu_query.cancelled:
-            # nobody waits for its answer anymore: don't hold the serial line for it
+            # nobody waits for its response anymore: don't hold the serial line for it
             return False
         if not rtu_query.client_connected():
             self._abandoned_log.event('Request dropped, its client closed the connection: %(count)d request(s) (last '
@@ -761,7 +742,7 @@ class TcpToRtuWorker(_rtu.SerialLink):
         :return: 0 if the request can be relayed, else the modbus exception code to return
         """
         # function codes are 1 to 127: a code with the exception flag (0x80 to 0xFF) or 0 is not a request, it is
-        # never written on the bus (a slave may take it for the reply of another one, and it holds the line until
+        # never written on the bus (a slave may take it for the response of another one, and it holds the line until
         # the timeout)
         func_code = pdu[0]
         if not 0x01 <= func_code <= 0x7F:
@@ -837,7 +818,7 @@ class TcpToRtuWorker(_rtu.SerialLink):
         :param host: client host of the request (see host_key()), the serial line is shared in turn between hosts
         :returns: the response PDU of the slave
         :raises ModbusException: gateway overloaded or stopped, serial worker not responding or write that waited too
-            long (0x0A), no valid answer (0x0B), broadcast while the broadcast buffer is full (0x06)
+            long (0x0A), no valid response (0x0B), broadcast while the broadcast buffer is full (0x06)
         """
         if req.ctx.unit_id == BROADCAST_ADDRESS:
             return self._relay_broadcast(req, host)
@@ -891,10 +872,10 @@ class TcpToRtuWorker(_rtu.SerialLink):
         request written on the line (flush() waits for its last char, the timeout starts after it: MAX_RTU_FRAME
         chars), the whole timeout, a last frame read to its end, and a margin of 1 s. The last frame is read byte by
         byte until a silence of end_of_frame: up to MAX_RTU_FRAME bytes, each one up to end_of_frame after the
-        previous (a slow sender, noise), then the end of frame silence. At 1200 bauds, two frames of MAX_RTU_FRAME
+        previous (a slow sender, noise), then the end of frame silence. At 1200 baud, two frames of MAX_RTU_FRAME
         chars take ~4.7 s; at any baud rate, a frame with a byte every 20 ms (the min end of frame) ~5.1 s.
         """
-        # time of a char on the line (at most: above 19200 bauds the interframe delay is a fixed 1.75 ms)
+        # time of a char on the line (at most: above 19200 baud the interframe delay is a fixed 1.75 ms)
         char_time = self.interframe_delay / 3.5
         write_time = MAX_RTU_FRAME * char_time
         read_time = MAX_RTU_FRAME * max(char_time, self.end_of_frame) + self.end_of_frame
@@ -937,7 +918,7 @@ class TcpToRtuWorker(_rtu.SerialLink):
         max_time = self.max_exchange_time()
         while not rtu_query.completed.wait(timeout=max_time):
             stalled = time.monotonic() - max(self._last_take, rtu_query.queued_at) > max_time
-            # completed at the end of the wait: the answer is there, don't give it up
+            # completed at the end of the wait: the response is there, don't give it up
             if stalled and not rtu_query.completed.is_set():
                 # the worker must not use the serial line for a request that nobody waits for
                 rtu_query.cancelled = True
@@ -1076,11 +1057,10 @@ def main(argv: list[str] | None = None) -> int:
     serial_worker = None
     try:
         # init serial port
-        logger.info('Open serial port %s at %d bauds (%d%s%s)',
+        logger.info('Open serial port %s at %d baud (%d%s%s)',
                     args.device, args.baudrate, args.bytesize, args.parity, args.stopbits)
         serial_port = open_serial(args.device, baudrate=args.baudrate, bytesize=args.bytesize,
-                                  parity={'N': PARITY_NONE, 'E': PARITY_EVEN, 'O': PARITY_ODD}[args.parity],
-                                  stopbits=args.stopbits)
+                                  parity=PARITIES[args.parity], stopbits=args.stopbits)
         rs485 = setup_rs485(serial_port, args)
         if rs485 is not None:
             logger.info('RS-485 mode: %s', rs485.text())

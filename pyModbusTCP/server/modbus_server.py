@@ -21,6 +21,7 @@ from ..constants import (
     READ_FUNCTION_CODES,
     WRITE_FUNCTION_CODES,
 )
+from ..utils import _validate_bool
 from . import _transport, _validators, errors, frames, session
 from ._common import (
     HOST_IPV6_PREFIX,
@@ -161,12 +162,12 @@ class ModbusServer:
         # validate network parameters (a bad value would only be seen by start())
         host = _validators.validate_host(host)
         port = _validators.validate_port(port)
-        no_block = _validators.validate_bool(no_block, 'no_block')
-        ipv6 = _validators.validate_bool(ipv6, 'ipv6')
-        dual_stack = _validators.validate_bool(dual_stack, 'dual_stack')
+        no_block = _validate_bool(no_block, 'no_block')
+        ipv6 = _validate_bool(ipv6, 'ipv6')
+        dual_stack = _validate_bool(dual_stack, 'dual_stack')
         if dual_stack and not ipv6:
             raise ValueError('dual_stack needs ipv6=True (an IPv4 socket only takes IPv4 clients)')
-        _validators.check_host_ip_version(host, ipv6)
+        _validators.check_host_ipv6(host, ipv6)
         _validators.check_dual_stack_host(host, dual_stack)
 
         # validate complex objects (data storage and function handlers)
@@ -315,7 +316,7 @@ class ModbusServer:
 
     @evict_idle.setter
     def evict_idle(self, value: bool) -> None:
-        value = _validators.validate_bool(value, 'evict_idle')
+        value = _validate_bool(value, 'evict_idle')
         with self._start_stop_lock:
             self._evict_idle = value
             if self._tcp_server is not None:
@@ -484,16 +485,16 @@ class ModbusServer:
                                        client_connected=session_data.client_connected))
             send_pdu.raw = _checked_response(response, func_code)
         except ModbusException as e:
-            code = e.code
-            if isinstance(code, bool) or not isinstance(code, int) or not 1 <= code <= 0xFF:
+            exp_code = e.code
+            if isinstance(exp_code, bool) or not isinstance(exp_code, int) or not 1 <= exp_code <= 0xFF:
                 # a code changed after the checks of ModbusException (like e.code = 300): never sent, never a reason
                 # to close the session
-                self._handler_error_log.event('Invalid Modbus exception code: %(count)d error(s) (last: %(code)r '
-                                              'for function 0x%(func_code)02X from %(client)s)', code=code,
+                self._handler_error_log.event('Invalid Modbus exception code: %(count)d error(s) (last: %(exp_code)r '
+                                              'for function 0x%(func_code)02X from %(client)s)', exp_code=exp_code,
                                               func_code=func_code, client=client)
-                code = EXP_SLAVE_DEVICE_FAILURE
-            logger.debug('Function 0x%02X from %s: exception 0x%02X (%s)', func_code, client, code, e)
-            send_pdu.build_except(func_code, code)
+                exp_code = EXP_SLAVE_DEVICE_FAILURE
+            logger.debug('Function 0x%02X from %s: exception 0x%02X (%s)', func_code, client, exp_code, e)
+            send_pdu.build_except(func_code, exp_code)
         except PDUDecodeError as e:
             # request PDU too short or malformed: the TCP stream is still in sync, answer with "illegal data value"
             logger.debug('Malformed request for function 0x%02X: %s from %s', func_code, e, client)
@@ -544,7 +545,7 @@ class ModbusServer:
         try:
             if self.dual_stack and not self.ipv6:
                 raise ValueError('dual_stack needs ipv6=True (an IPv4 socket only takes IPv4 clients)')
-            _validators.check_host_ip_version(self.host, self.ipv6)
+            _validators.check_host_ipv6(self.host, self.ipv6)
             _validators.check_dual_stack_host(self.host, self.dual_stack)
         except ValueError as e:
             raise NetworkError(str(e)) from e

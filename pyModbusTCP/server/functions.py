@@ -233,8 +233,8 @@ def write_read_multiple_registers(req: Request) -> bytes:
     words = list(req.unpack(f'>{write_quantity}H', 10, 10 + byte_count))
     with req.transaction() as tx:
         tx.write(Space.HOLDING_REGISTERS, write_address, words)
-        read_words_l = tx.read(Space.HOLDING_REGISTERS, read_address, read_quantity)
-    return req.reply(f'>B{read_quantity}H', read_quantity * 2, *read_words_l)
+        read_words = tx.read(Space.HOLDING_REGISTERS, read_address, read_quantity)
+    return req.reply(f'>B{read_quantity}H', read_quantity * 2, *read_words)
 
 
 # read device identification, stream access: ReadDevId code -> last object id. The categories are cumulative, as in
@@ -247,7 +247,7 @@ def encapsulated_interface_transport(req: Request) -> bytes:
 
     The spec sees each MEI type as a function of its own (43/14 for the read device identification): another MEI type,
     or 43/14 on a server without device identification, is a function the server doesn't support, an illegal function
-    (0x01, the first test of the state diagram of 43/14), like the answer of mbtcp-tcp2rtu to a filtered MEI type.
+    (0x01, the first test of the state diagram of 43/14), like the response of mbtcp-tcp2rtu to a filtered MEI type.
     """
     (mei_type,) = req.unpack('B', 1, 2)
     if mei_type != MEI_TYPE_READ_DEVICE_ID:

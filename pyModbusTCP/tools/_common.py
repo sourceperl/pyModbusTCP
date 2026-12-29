@@ -1,7 +1,6 @@
 """Helpers shared by the command line tools."""
 
 import argparse
-import ipaddress
 import logging
 import signal
 import sys
@@ -12,7 +11,7 @@ from dataclasses import dataclass
 from types import FrameType
 from typing import TYPE_CHECKING
 
-from ..client._validators import MAX_TIMEOUT
+from ..client._validators import MAX_TIMEOUT, host_ip_version
 from ..constants import (
     ENCAPSULATED_INTERFACE_TRANSPORT,
     MASK_WRITE_REGISTER,
@@ -251,17 +250,9 @@ def add_ip_version_args(parser: argparse.ArgumentParser) -> None:
                        help='connect with IPv6 only (default: any IP version of the host)')
 
 
-def _ip_version(host: str) -> int | None:
-    """The IP version of a host given as an IP address, None for a hostname."""
-    try:
-        return ipaddress.ip_address(host.split('%')[0]).version
-    except ValueError:
-        return None
-
-
 def check_ip_version_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
     """Refuse -4/-6 with a host given as an IP address of the other version (it can never be reached)."""
-    version = _ip_version(args.host)
+    version = host_ip_version(args.host)
     if args.ip_version is not None and version is not None and version != args.ip_version:
         parser.error(f'-H {args.host} is an IPv{version} address: remove -{args.ip_version}')
 
@@ -271,7 +262,7 @@ def check_listen_args(parser: argparse.ArgumentParser, args: argparse.Namespace)
     "address family" error), and --dual-stack without -6 (an IPv4 socket only takes IPv4 clients)."""
     if ':' in args.host and not args.ipv6:
         parser.error(f'-H {args.host} is an IPv6 address: add -6')
-    if args.ipv6 and _ip_version(args.host) == 4:
+    if args.ipv6 and host_ip_version(args.host) == 4:
         hint = 'use -H :: (every IPv6 interface)' if args.host == '0.0.0.0' else 'remove -6'
         parser.error(f'-H {args.host} is an IPv4 address: {hint}')
     if getattr(args, 'dual_stack', False) and not args.ipv6:
@@ -452,9 +443,9 @@ class FunctionFilter:
 
     def __post_init__(self) -> None:
         if self.codes is not None:
-            for code in self.codes:
-                if not 0x01 <= code <= 0x7F or code == ENCAPSULATED_INTERFACE_TRANSPORT:
-                    raise ValueError(f'invalid function code 0x{code:02X} in a function filter')
+            for func_code in self.codes:
+                if not 0x01 <= func_code <= 0x7F or func_code == ENCAPSULATED_INTERFACE_TRANSPORT:
+                    raise ValueError(f'invalid function code 0x{func_code:02X} in a function filter')
         for mei_type in self.mei_types:
             if not 0x00 <= mei_type <= 0xFF:
                 raise ValueError(f'invalid MEI type {mei_type} in a function filter')
@@ -476,20 +467,20 @@ class FunctionFilter:
                 raise ValueError(f'empty function code in {text!r}')
             code_txt, _, mei_txt = item.partition('/')
             try:
-                code = int(code_txt, 0)
+                func_code = int(code_txt, 0)
                 mei_type = int(mei_txt, 0) if mei_txt else MEI_TYPE_READ_DEVICE_ID
             except ValueError:
                 raise ValueError(f'{item!r} is not a function code (like 3, 0x10 or 0x2B/0x0E)') from None
-            if not 0x01 <= code <= 0x7F:
+            if not 0x01 <= func_code <= 0x7F:
                 raise ValueError(f'function code {item!r} out of 1 to 127 (0x01 to 0x7F)')
-            if code == ENCAPSULATED_INTERFACE_TRANSPORT:
+            if func_code == ENCAPSULATED_INTERFACE_TRANSPORT:
                 if not 0x00 <= mei_type <= 0xFF:
                     raise ValueError(f'MEI type of {item!r} out of 0 to 255')
                 mei_types.add(mei_type)
             elif mei_txt:
                 raise ValueError(f'{item!r}: only the function 0x2B has a MEI type')
             else:
-                codes.add(code)
+                codes.add(func_code)
         return cls(frozenset(codes), frozenset(mei_types))
 
     def allows(self, pdu: bytes) -> bool:
@@ -504,7 +495,7 @@ class FunctionFilter:
         """The filter for the log: "0x01, 0x02, 0x03, 0x2B/0x0E" or "every function"."""
         if self.codes is None:
             return 'every function'
-        items = [f'0x{code:02X}' for code in sorted(self.codes)]
+        items = [f'0x{func_code:02X}' for func_code in sorted(self.codes)]
         items += [f'0x{ENCAPSULATED_INTERFACE_TRANSPORT:02X}/0x{mei:02X}' for mei in sorted(self.mei_types)]
         return ', '.join(items) or 'no function'
 

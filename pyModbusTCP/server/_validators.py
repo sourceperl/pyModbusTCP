@@ -8,7 +8,7 @@ import math
 from collections.abc import Callable, Iterable, Mapping
 from typing import TYPE_CHECKING, Any
 
-from ..utils import link_local_without_zone, valid_host
+from ..utils import _validate_bool, link_local_without_zone, valid_host
 from ._common import _IPNetwork, is_wildcard_address
 from .device_id import DeviceIdentification
 
@@ -45,7 +45,7 @@ def validate_host(host: str) -> str:
     return host
 
 
-def check_host_ip_version(host: str, ipv6: bool) -> None:
+def check_host_ipv6(host: str, ipv6: bool) -> None:
     """Refuse a host given as an IP address of the other IP version than the socket: bind() would only fail with a
     cryptic error ("address family not supported"). A hostname is resolved by start() in the IP version of the
     socket. An IPv4-mapped IPv6 address (::ffff:a.b.c.d) is left to the system.
@@ -129,10 +129,10 @@ def validate_store(store: Any) -> dict[int | None, DataStore]:
     raise TypeError('store must be a DataStore, a mapping {unit id: DataStore} or None')
 
 
-def validate_function_code(code: Any) -> int:
-    if isinstance(code, bool) or not isinstance(code, int) or not 1 <= code <= 0x7F:
-        raise ValueError(f'function code {code!r} must be an int between 1 and 127')
-    return code
+def validate_function_code(func_code: Any) -> int:
+    if isinstance(func_code, bool) or not isinstance(func_code, int) or not 1 <= func_code <= 0x7F:
+        raise ValueError(f'function code {func_code!r} must be an int between 1 and 127')
+    return func_code
 
 
 def validate_functions(functions: Mapping[int, Callable[..., bytes]] | None) -> dict[int, Callable[..., bytes]]:
@@ -143,10 +143,10 @@ def validate_functions(functions: Mapping[int, Callable[..., bytes]] | None) -> 
     if not isinstance(functions, Mapping):
         raise TypeError('functions must be a mapping {function code: handler} or None')
     checked: dict[int, Callable[..., bytes]] = {}
-    for code, handler in functions.items():
+    for func_code, handler in functions.items():
         if not callable(handler):
-            raise TypeError(f'handler of function {code!r} is not callable')
-        checked[validate_function_code(code)] = handler
+            raise TypeError(f'handler of function {func_code!r} is not callable')
+        checked[validate_function_code(func_code)] = handler
     return checked
 
 
@@ -195,15 +195,8 @@ def validate_ipv6_host_prefix(prefix: int) -> int:
     return prefix
 
 
-def validate_bool(value: bool, name: str) -> bool:
-    """A flag: a bool only (not 0/1, a string or None, that would be taken for True or False in silence)."""
-    if not isinstance(value, bool):
-        raise TypeError(f'{name} must be a bool')
-    return value
-
-
 def validate_read_only(read_only: bool) -> bool:
-    return validate_bool(read_only, 'read_only')
+    return _validate_bool(read_only, 'read_only')
 
 
 # IPv4 clients of a dual-stack IPv6 socket (::ffff:a.b.c.d), seen as IPv4 by the server (see client_ip())

@@ -59,7 +59,7 @@ mbtcp-client -p 5020 read-holding 20 -n 2 -T float32 -B CDAB
 # TCP clients of the 192.168.1.0/24 network can read (only) the RTU slaves of /dev/ttyUSB0
 mbtcp-tcp2rtu -H 0.0.0.0 -A 192.168.1.0/24 --read-only -b 19200 --parity E /dev/ttyUSB0
 
-# read the Modbus/RTU slave 5 of /dev/ttyUSB0 directly (19200 bauds 8E1, no gateway)
+# read the Modbus/RTU slave 5 of /dev/ttyUSB0 directly (19200 baud 8E1, no gateway)
 mbtcp-client --serial /dev/ttyUSB0 -b 19200 --parity E -u 5 read-holding 0 -n 4
 
 # an RTU master on /dev/ttyUSB0 reads the Modbus/TCP server 192.168.1.10 (the gateway is the RTU slave 30)

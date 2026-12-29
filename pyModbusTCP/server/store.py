@@ -29,9 +29,8 @@ from enum import Enum
 from typing import Any, NamedTuple
 
 from ..codec import ByteOrder, ByteOrder64, Codec, DataType, Number
-from ..utils import _to_bool_list, _to_int_list
+from ..utils import _to_bool_list, _to_int_list, _validate_bool
 from ._common import LogThrottle, logger
-from ._validators import validate_bool
 from .errors import IllegalDataAddress, SlaveDeviceBusy, SlaveDeviceFailure
 from .session import ClientInfo
 
@@ -735,7 +734,7 @@ class MemoryStore(DataStore):
         # checked now: the listener is only called after the first change, and its errors are only logged
         if not callable(listener):
             raise TypeError('listener must be a function')
-        entry = _ListenerEntry(listener, validate_bool(app_writes, 'app_writes'), validate_bool(threaded, 'threaded'))
+        entry = _ListenerEntry(listener, _validate_bool(app_writes, 'app_writes'), _validate_bool(threaded, 'threaded'))
         with self._listeners_lock:
             if threaded and self._notify_queue is None:
                 notify_queue: queue.Queue[tuple[Listener, ChangeEvent]] = queue.Queue(maxsize=self.notify_queue_size)

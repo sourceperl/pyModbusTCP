@@ -13,11 +13,11 @@ try:
     # main read loop
     while True:
         # read 10 registers at address 0, store result in regs list
-        regs_l = c.read_holding_registers(0, 10)
+        regs = c.read_holding_registers(0, 10)
 
         # if success display registers
-        if regs_l:
-            print(f'reg ad #0 to 9: {regs_l}')
+        if regs:
+            print(f'reg ad #0 to 9: {regs}')
         else:
             print('unable to read registers')
 

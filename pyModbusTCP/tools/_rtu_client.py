@@ -11,11 +11,11 @@ import argparse
 import logging
 import time
 
-from serial import PARITY_EVEN, PARITY_NONE, PARITY_ODD, Serial
+from serial import Serial
 
 from ..client import ModbusClient
 from ..client._common import logger
-from ..client._errors import ModbusExcept, NetworkError
+from ..client._errors import ModbusExcept, RequestError
 from ..constants import (
     MB_CRC_ERR,
     MB_FRAME_ERR,
@@ -26,17 +26,16 @@ from ..constants import (
 )
 from ._common import BROADCAST_ADDRESS, setup_rs485
 from ._rtu import (
-    MAX_RTU_FRAME,
     MIN_EOF_DELAY,
+    PARITIES,
     SERIAL_IO_ERRORS,
     ModbusRTUFrame,
     hexdump,
     open_serial,
+    read_rtu_frame,
     response_matches,
     t35,
 )
-
-PARITIES = {'N': PARITY_NONE, 'E': PARITY_EVEN, 'O': PARITY_ODD}
 
 
 class RTUClient(ModbusClient):
@@ -93,7 +92,7 @@ class RTUClient(ModbusClient):
     def _write_frame(self, pdu: bytes, address: int) -> None:
         """Send the frame of a PDU after the silence of the bus, the response time starts at its end."""
         if not self.is_open:
-            raise NetworkError(MB_SOCK_CLOSE_ERR, 'serial port closed')
+            raise RequestError(MB_SOCK_CLOSE_ERR, 'serial port closed')
         self._request.build(pdu, address)
         self._request_pdu = pdu
         wait = self._bus_free_at - time.monotonic()
@@ -105,7 +104,7 @@ class RTUClient(ModbusClient):
             self._serial.write(self._request.raw)
             self._serial.flush()
         except SERIAL_IO_ERRORS as e:
-            raise NetworkError(MB_SEND_ERR, f'serial write error: {e}') from None
+            raise RequestError(MB_SEND_ERR, f'serial write error: {e}') from None
         self._deadline = time.monotonic() + self.timeout
         self._bus_free_at = time.monotonic() + self._interframe_delay
         self._on_tx_rx(frame=self._request.raw, is_tx=True)
@@ -124,24 +123,16 @@ class RTUClient(ModbusClient):
         self._last_broadcast = time.perf_counter()
 
     def _read_frame(self) -> bytes:
-        """Wait for the first byte until the deadline of the request, then read up to a silence (the end of the
-        frame), MAX_RTU_FRAME bytes at most; b'' if nothing came."""
+        """Read a frame (see read_rtu_frame()) that starts before the deadline of the request, b'' if nothing came."""
         remaining = self._deadline - time.monotonic()
         if remaining <= 0:
             return b''
         try:
-            self._serial.timeout = remaining
-            frame = bytearray(self._serial.read(1))
-            self._serial.timeout = self._end_of_frame
-            while frame and len(frame) < MAX_RTU_FRAME:
-                chunk = self._serial.read(min(max(self._serial.in_waiting, 1), MAX_RTU_FRAME - len(frame)))
-                if not chunk:
-                    break
-                frame += chunk
+            frame = read_rtu_frame(self._serial, remaining, self._end_of_frame)
         except SERIAL_IO_ERRORS as e:
-            raise NetworkError(MB_RECV_ERR, f'serial read error: {e}') from None
+            raise RequestError(MB_RECV_ERR, f'serial read error: {e}') from None
         self._bus_free_at = time.monotonic() + self._interframe_delay
-        return bytes(frame)
+        return frame
 
     def _recv_pdu(self, func_code: int, min_len: int = 2) -> bytes:
         """The PDU of the response of the slave: a frame of another slave, or that is not the response of the request
@@ -153,11 +144,11 @@ class RTUClient(ModbusClient):
             if self.echo and raw.startswith(self._request.raw):
                 raw = raw[len(self._request.raw):] or self._read_frame()
             if not raw:
-                raise NetworkError(MB_TIMEOUT_ERR, 'no response from the slave')
+                raise RequestError(MB_TIMEOUT_ERR, 'no response from the slave')
             self._on_tx_rx(frame=raw, is_tx=False)
             frame = ModbusRTUFrame(raw)
             if not frame.is_valid:
-                raise NetworkError(MB_CRC_ERR, f'bad frame (CRC or size): {hexdump(raw)}')
+                raise RequestError(MB_CRC_ERR, f'bad frame (CRC or size): {hexdump(raw)}')
             pdu = frame.pdu
             if (frame.slave_address == self.unit_id and pdu[0] & 0x7f == func_code
                     and response_matches(self._request_pdu, pdu)):
@@ -166,7 +157,7 @@ class RTUClient(ModbusClient):
         if pdu[0] & 0x80:
             raise ModbusExcept(pdu[1])
         if len(pdu) < min_len:
-            raise NetworkError(MB_FRAME_ERR, 'PDU length is too short for current request')
+            raise RequestError(MB_FRAME_ERR, 'PDU length is too short for current request')
         return pdu
 
     def _debug_msg(self, msg: str) -> None:

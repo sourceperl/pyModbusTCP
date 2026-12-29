@@ -16,8 +16,9 @@ from ..constants import (
     MODBUS_PORT,
     VERSION,
 )
+from ..utils import _validate_bool
 from . import _errors, _validators
-from ._errors import ModbusExcept, NetworkError
+from ._errors import ModbusExcept, RequestError
 from ._functions import ClientFunctionsMixin
 from ._transport import ClientTransportMixin
 
@@ -30,7 +31,7 @@ class ModbusClient(ClientFunctionsMixin, ClientTransportMixin):
 
     # historical nested names of the internal exceptions: the classes live in the _errors module
     _InternalError: TypeAlias = _errors.InternalError
-    _NetworkError: TypeAlias = _errors.NetworkError
+    _NetworkError: TypeAlias = _errors.RequestError
     _ModbusExcept: TypeAlias = _errors.ModbusExcept
 
     def __init__(self, host: str = 'localhost', port: int = MODBUS_PORT, unit_id: int = 1, timeout: float = 30.0,
@@ -79,11 +80,11 @@ class ModbusClient(ClientFunctionsMixin, ClientTransportMixin):
         self._port = _validators.validate_port(port)
         self._unit_id = _validators.validate_unit_id(unit_id)
         self._timeout = _validators.validate_timeout(timeout)
-        self._auto_open = _validators.validate_flag(auto_open, 'auto_open')
-        self._auto_close = _validators.validate_flag(auto_close, 'auto_close')
+        self._auto_open = _validate_bool(auto_open, 'auto_open')
+        self._auto_close = _validate_bool(auto_close, 'auto_close')
         self._connect_retries = _validators.validate_connect_retries(connect_retries)
         self._connect_retry_delay = _validators.validate_connect_retry_delay(connect_retry_delay)
-        self._tcp_no_delay = _validators.validate_flag(tcp_no_delay, 'tcp_no_delay')
+        self._tcp_no_delay = _validate_bool(tcp_no_delay, 'tcp_no_delay')
         self._broadcast_interval = _validators.validate_broadcast_interval(broadcast_interval)
         self._ip_version = _validators.validate_ip_version(ip_version)
         _validators.check_host_ip_version(self._host, self._ip_version)
@@ -214,7 +215,7 @@ class ModbusClient(ClientFunctionsMixin, ClientTransportMixin):
 
     @auto_open.setter
     def auto_open(self, value: bool) -> None:
-        self._auto_open = _validators.validate_flag(value, 'auto_open')
+        self._auto_open = _validate_bool(value, 'auto_open')
 
     @property
     def auto_close(self) -> bool:
@@ -223,7 +224,7 @@ class ModbusClient(ClientFunctionsMixin, ClientTransportMixin):
 
     @auto_close.setter
     def auto_close(self, value: bool) -> None:
-        self._auto_close = _validators.validate_flag(value, 'auto_close')
+        self._auto_close = _validate_bool(value, 'auto_close')
 
     @property
     def broadcast_interval(self) -> float:
@@ -259,7 +260,7 @@ class ModbusClient(ClientFunctionsMixin, ClientTransportMixin):
 
     @tcp_no_delay.setter
     def tcp_no_delay(self, value: bool) -> None:
-        self._tcp_no_delay = _validators.validate_flag(value, 'tcp_no_delay')
+        self._tcp_no_delay = _validate_bool(value, 'tcp_no_delay')
         # apply it at once on an open connection (like for the other settings, no need to reconnect)
         if self._sock_open:
             self._set_sock_tcp_no_delay(value=self.tcp_no_delay)
@@ -291,7 +292,7 @@ class ModbusClient(ClientFunctionsMixin, ClientTransportMixin):
         try:
             self._open()
             return True
-        except NetworkError as e:
+        except RequestError as e:
             self._req_except_handler(e)
             return False
 
@@ -345,10 +346,10 @@ class ModbusClient(ClientFunctionsMixin, ClientTransportMixin):
             self._send_pdu(tx_pdu)
             # return receive PDU
             return self._recv_pdu(func_code=tx_pdu[0], min_len=rx_min_len)
-        except NetworkError as e:
+        except RequestError as e:
             # auto_open mode, a reused connection already reset when the request is sent (the send fails): the request
-            # never reached the server, reconnect and send it again, once. A reset while waiting for the reply is never
-            # retried (see _recv()): the server may have executed the request, whatever its function
+            # never reached the server, reconnect and send it again, once. A reset while waiting for the response is
+            # never retried (see _recv()): the server may have executed the request, whatever its function
             if not (self.auto_open and self._conn_reused and e.retryable):
                 raise
             self._debug_msg(f'{e.message} on a reused connection: reconnect and send the request again')
@@ -356,7 +357,7 @@ class ModbusClient(ClientFunctionsMixin, ClientTransportMixin):
         return self._recv_pdu(func_code=tx_pdu[0], min_len=rx_min_len)
 
     def _broadcast_req(self, tx_pdu: bytes) -> bool:
-        """Broadcast request: send the PDU to the unit id 0, no reply is expected.
+        """Broadcast request: send the PDU to the unit id 0, no response is expected.
 
         :returns: True if the request is sent
         """
@@ -376,7 +377,7 @@ class ModbusClient(ClientFunctionsMixin, ClientTransportMixin):
     def _req_except_handler(self, _except: Exception) -> None:
         """Global handler for internal exceptions."""
         # on request network error
-        if isinstance(_except, NetworkError):
+        if isinstance(_except, RequestError):
             self._last_error = _except.code
             self._debug_msg(_except.message)
         # on request modbus except

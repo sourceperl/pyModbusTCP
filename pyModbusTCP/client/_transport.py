@@ -24,10 +24,10 @@ from ..constants import (
     MBAP_SIZE,
 )
 from ._common import logger
-from ._errors import ModbusExcept, NetworkError
+from ._errors import ModbusExcept, RequestError
 from ._validators import MAX_CONNECT_RETRY_DELAY, host_ip_version
 
-# broadcast requests whose late reply is ignored (see _recv_pdu()): the last ones sent, for a limited time
+# broadcast requests whose late response is ignored (see _recv_pdu()): the last ones sent, for a limited time
 BROADCAST_IDS_MAX = 128
 BROADCAST_REPLY_DELAY = 10.0
 # errors of a send/recv on a connection that the server has reset or no longer knows (it didn't read the request)
@@ -40,7 +40,7 @@ DISCARD_MAX_READS = 16
 
 
 class ClientTransportMixin:
-    """TCP layer of ModbusClient: open/close the connection, send a request PDU and receive the reply PDU.
+    """TCP layer of ModbusClient: open/close the connection, send a request PDU and receive the response PDU.
 
     The frames are checked here (MBAP header, function code, exception), not their content.
     """
@@ -76,7 +76,7 @@ class ClientTransportMixin:
     _conn_reused: bool
     _transaction_id: int
     # transaction id -> time of the send (time.monotonic()) of the last broadcast requests, the oldest first: a late
-    # reply to one of them is ignored (see _recv_pdu())
+    # response to one of them is ignored (see _recv_pdu())
     _broadcast_ids: dict[int, float]
     _broadcast_interval: float
     _last_broadcast: float
@@ -119,7 +119,7 @@ class ClientTransportMixin:
                 if attempt:
                     self._debug_msg(f'connected after {attempt} retr{"y" if attempt == 1 else "ies"}')
                 return
-            except NetworkError as e:
+            except RequestError as e:
                 if not e.retryable or attempt >= self.connect_retries:
                     raise
                 delay = self._connect_retry_wait(attempt)
@@ -141,7 +141,7 @@ class ClientTransportMixin:
     def _resolve(self) -> list[tuple[Any, ...]]:
         """The addresses of the server (getaddrinfo()), of the IP version asked (ip_version).
 
-        :raises NetworkError: MB_RESOLVE_ERR, for a name that can't be resolved or a host of the other IP version
+        :raises RequestError: MB_RESOLVE_ERR, for a name that can't be resolved or a host of the other IP version
         """
         # AF_xxx : AF_INET -> IPv4, AF_INET6 -> IPv6,
         #          AF_UNSPEC -> IPv6 (priority on some system) or 4
@@ -151,7 +151,7 @@ class ClientTransportMixin:
         # obscure one, like "Address family for hostname not supported"), host and ip_version set one after the other
         version = host_ip_version(self.host)
         if ip_version is not None and version is not None and version != ip_version:
-            raise NetworkError(MB_RESOLVE_ERR, f'host {self.host} is an IPv{version} address, not IPv{ip_version} '
+            raise RequestError(MB_RESOLVE_ERR, f'host {self.host} is an IPv{version} address, not IPv{ip_version} '
                                                f'(ip_version={ip_version})')
         try:
             return socket.getaddrinfo(self.host, self.port, family, SOCK_STREAM)
@@ -162,7 +162,7 @@ class ClientTransportMixin:
             # only a temporary DNS failure (EAI_AGAIN) is worth a retry, an unknown name stays unknown
             retryable = isinstance(e, socket.gaierror) and e.errno == socket.EAI_AGAIN
             no_address = f' (no IPv{ip_version} address)' if ip_version is not None else ''
-            raise NetworkError(MB_RESOLVE_ERR, f'host name resolution error{no_address}: {e}',
+            raise RequestError(MB_RESOLVE_ERR, f'host name resolution error{no_address}: {e}',
                                retryable=retryable) from None
 
     def _open_once(self) -> None:
@@ -182,7 +182,7 @@ class ClientTransportMixin:
             try:
                 self._sock.settimeout(self.timeout)
                 # disable Nagle's algorithm: modbus requests are small frames
-                # that expect an immediate reply (request/response pattern)
+                # that expect an immediate response (request/response pattern)
                 self._set_sock_tcp_no_delay(self._tcp_no_delay)
                 self._sock.connect(sa)
             except OSError as e:
@@ -193,7 +193,7 @@ class ClientTransportMixin:
         # check connect status
         if not self._sock_open:
             reason = 'connection refused' if last_err is None else f'connect error: {last_err}'
-            raise NetworkError(MB_CONNECT_ERR, reason, retryable=True)
+            raise RequestError(MB_CONNECT_ERR, reason, retryable=True)
 
     def _closed_by_peer(self) -> bool:
         """Return True if the server has closed (FIN) or reset (RST) the open connection, without blocking.
@@ -215,7 +215,7 @@ class ClientTransportMixin:
             # nothing to read: the connection is alive (or the server is gone without a FIN, nothing can tell)
             if not readable:
                 return False
-            # readable: some data (a late reply, kept for _recv_pdu()), an end of stream (b'') or an error
+            # readable: some data (a late response, kept for _recv_pdu()), an end of stream (b'') or an error
             return self._sock.recv(1, socket.MSG_PEEK) == b''
         except (OSError, ValueError):
             return True
@@ -243,16 +243,16 @@ class ClientTransportMixin:
                 pass
             finally:
                 self._sock = None
-        # no late reply to a broadcast can come on a new connection
+        # no late response to a broadcast can come on a new connection
         self._broadcast_ids.clear()
 
     def _discard_pending_data(self) -> None:
         """Read and drop the bytes already received on the socket, without blocking: the close is then a normal one.
 
-        A socket closed with unread data (like the replies of a gateway to broadcast requests, that the client never
+        A socket closed with unread data (like the responses of a gateway to broadcast requests, that the client never
         reads) sends a RST instead of a FIN. On Windows, a RST makes the server lose the data it has received but not
-        yet read: the last requests sent just before the close (a broadcast, that has no reply to wait for) would
-        never be executed. The bytes that come after this read are the reply of a request that the server has read.
+        yet read: the last requests sent just before the close (a broadcast, that has no response to wait for) would
+        never be executed. The bytes that come after this read are the response of a request that the server has read.
         """
         if self._sock is None:
             return
@@ -300,7 +300,7 @@ class ClientTransportMixin:
         """
         # check socket status
         if self._sock is None or not self._sock_open:
-            raise NetworkError(MB_SOCK_CLOSE_ERR, 'try to send on a close socket')
+            raise RequestError(MB_SOCK_CLOSE_ERR, 'try to send on a close socket')
         # the timeout is a limit for the whole request (send + receive), not for each recv() call:
         # a slow server sending its response byte by byte can't hold the client more than timeout seconds
         self._deadline = time.monotonic() + self.timeout
@@ -311,14 +311,14 @@ class ClientTransportMixin:
             self._sock.sendall(frame)
         except TimeoutError:
             self.close()
-            raise NetworkError(MB_TIMEOUT_ERR, 'timeout error')
+            raise RequestError(MB_TIMEOUT_ERR, 'timeout error')
         except OSError as e:
             self.close()
             # a connection already reset (or closed) by the server: the send fails at once, before the request can
             # reach the server. A modbus frame (260 bytes at most) goes in the empty send buffer of the socket in the
             # first send() of sendall(): an error there means that none of it was queued. A reset that comes after
             # a successful send is seen by _recv(), and is never retryable (the server may have read the request)
-            raise NetworkError(MB_SEND_ERR, f'send error: {e}', retryable=isinstance(e, CONN_LOST_ERRORS)) from None
+            raise RequestError(MB_SEND_ERR, f'send error: {e}', retryable=isinstance(e, CONN_LOST_ERRORS)) from None
 
     def _send_pdu(self, pdu: bytes) -> None:
         """Convert modbus PDU to frame and send it.
@@ -338,7 +338,7 @@ class ClientTransportMixin:
         self._on_tx_rx(frame=tx_frame, is_tx=True)
 
     def _send_broadcast(self, pdu: bytes) -> None:
-        """Send a request PDU to the unit id 0 (broadcast), without waiting for a reply.
+        """Send a request PDU to the unit id 0 (broadcast), without waiting for a response.
 
         :param pdu: modbus frame PDU (a write function)
         :type pdu: bytes
@@ -372,33 +372,33 @@ class ClientTransportMixin:
         :type size: int
         :returns: receive data (never empty)
         :rtype: bytes
-        :raises NetworkError: on timeout, closed or broken connection
+        :raises RequestError: on timeout, closed or broken connection
         """
         # check socket status
         if self._sock is None or not self._sock_open:
-            raise NetworkError(MB_SOCK_CLOSE_ERR, 'try to recv on a close socket')
+            raise RequestError(MB_SOCK_CLOSE_ERR, 'try to recv on a close socket')
         # time remaining before the end of the request
         remaining = self._deadline - time.monotonic()
         if remaining <= 0:
             self.close()
-            raise NetworkError(MB_TIMEOUT_ERR, 'timeout error')
+            raise RequestError(MB_TIMEOUT_ERR, 'timeout error')
         try:
             self._set_sock_timeout(remaining)
             r_buffer = self._sock.recv(size)
         except TimeoutError:
             self.close()
-            raise NetworkError(MB_TIMEOUT_ERR, 'timeout error')
+            raise RequestError(MB_TIMEOUT_ERR, 'timeout error')
         except OSError as e:
             self.close()
-            # never retryable, even reset before any byte of the reply: the server may have executed the request, then
-            # reset the connection (an abortive close, a gateway or a firewall that drops it), and a read can have an
-            # effect too on some devices (a counter or an alarm cleared on read): the request fails, the application
-            # decides
-            raise NetworkError(MB_RECV_ERR, f'recv error: {e}') from None
+            # never retryable, even reset before any byte of the response: the server may have executed the request,
+            # then reset the connection (an abortive close, a gateway or a firewall that drops it), and a read can
+            # have an effect too on some devices (a counter or an alarm cleared on read): the request fails, the
+            # application decides
+            raise RequestError(MB_RECV_ERR, f'recv error: {e}') from None
         # handle recv error
         if not r_buffer:
             self.close()
-            raise NetworkError(MB_RECV_ERR, 'recv error: connection closed by the server')
+            raise RequestError(MB_RECV_ERR, 'recv error: connection closed by the server')
         return r_buffer
 
     def _recv_all(self, size: int) -> bytes:
@@ -417,20 +417,20 @@ class ClientTransportMixin:
     def _recv_pdu(self, func_code: int, min_len: int = 2) -> bytes:
         """Receive the modbus PDU (Protocol Data Unit).
 
-        :param func_code: function code of the request (the reply must have the same)
+        :param func_code: function code of the request (the response must have the same)
         :type func_code: int
         :param min_len: minimal length of the PDU
         :type min_len: int
         :returns: modbus frame PDU
         :rtype: bytes
         """
-        # receive 7 bytes header (MBAP), skip the late replies to a broadcast
+        # receive 7 bytes header (MBAP), skip the late responses to a broadcast
         while True:
             rx_mbap = self._recv_all(MBAP_SIZE)
             (f_transaction_id, f_protocol_id, f_length, f_unit_id) = struct.unpack('>HHHB', rx_mbap)
             if not self._is_broadcast_reply(f_transaction_id, f_protocol_id, f_length, f_unit_id):
                 break
-            # a reply to a broadcast request (unit id 0) sent before this one: read and ignored
+            # a response to a broadcast request (unit id 0) sent before this one: read and ignored
             rx_pdu = self._recv_all(f_length - 1)
             del self._broadcast_ids[f_transaction_id]
             self._on_tx_rx(frame=rx_mbap + rx_pdu, is_tx=False)
@@ -444,7 +444,7 @@ class ClientTransportMixin:
         if f_transaction_err or f_protocol_err or f_length_err or f_unit_id_err:
             self.close()
             self._on_tx_rx(frame=rx_mbap, is_tx=False)
-            raise NetworkError(MB_FRAME_ERR, 'MBAP checking error')
+            raise RequestError(MB_FRAME_ERR, 'MBAP checking error')
         # recv PDU
         rx_pdu = self._recv_all(f_length - 1)
         # for auto_close mode, close socket after each request
@@ -455,27 +455,27 @@ class ClientTransportMixin:
         # body decode
         # check PDU length for global minimal frame (an except frame: func code + exp code)
         if len(rx_pdu) < 2:
-            raise NetworkError(MB_FRAME_ERR, 'PDU length is too short')
+            raise RequestError(MB_FRAME_ERR, 'PDU length is too short')
         # extract function code: it must be the one of the request (with or without the exception flag)
         rx_fc = rx_pdu[0]
         if rx_fc & 0x7f != func_code:
-            raise NetworkError(MB_FRAME_ERR,
+            raise RequestError(MB_FRAME_ERR,
                                f'function code mismatch (0x{rx_fc:02X} for a 0x{func_code:02X} request)')
         # check except status
         if rx_fc >= 0x80:
-            # an exception reply is the function code and the exception code, nothing else
+            # an exception response is the function code and the exception code, nothing else
             if len(rx_pdu) != 2:
-                raise NetworkError(MB_FRAME_ERR, 'exception PDU length must be 2 bytes')
+                raise RequestError(MB_FRAME_ERR, 'exception PDU length must be 2 bytes')
             exp_code = rx_pdu[1]
             raise ModbusExcept(exp_code)
         # check PDU length for specific request set in min_len (keep this after except checking)
         if len(rx_pdu) < min_len:
-            raise NetworkError(MB_FRAME_ERR, 'PDU length is too short for current request')
+            raise RequestError(MB_FRAME_ERR, 'PDU length is too short for current request')
         # if no error, return PDU
         return rx_pdu
 
     def _is_broadcast_reply(self, transaction_id: int, protocol_id: int, length: int, unit_id: int) -> bool:
-        """Return True for the MBAP header of a late reply to a recent broadcast request (every field must match).
+        """Return True for the MBAP header of a late response to a recent broadcast request (every field must match).
 
         A broadcast request is recent for max(timeout, BROADCAST_REPLY_DELAY) seconds after its send.
         """
@@ -496,7 +496,7 @@ class ClientTransportMixin:
         :rtype: bytes
         """
         # build MBAP
-        # next transaction ID (16 bits counter): it always differs from the previous request one, so a late reply
+        # next transaction ID (16 bits counter): it always differs from the previous request one, so a late response
         # of the previous request (left on the socket) is always detected as such and never taken for the current one
         self._transaction_id = (self._transaction_id + 1) & 0xffff
         protocol_id = 0

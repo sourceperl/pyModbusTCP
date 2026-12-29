@@ -27,7 +27,7 @@ addresses you know (-b, --parity, --stopbits, -a), or a shorter -t for a fast
 slave. A setting refused by the serial port (a baud rate the adapter doesn't
 support) is skipped.
 
-An answer with a bad CRC or from another address is a hint (something answers,
+A response with a bad CRC or from another address is a hint (something answers,
 with other settings, or a noisy line): listed at the end if no slave is found.
 
 The tool only sends read requests, but it is a master: stop the usual master
@@ -38,7 +38,7 @@ EXAMPLES
 Find a slave on /dev/ttyUSB0 (COM3 on Windows), every setting:
 $ mbtcp-rtu-scan /dev/ttyUSB0
 
-At 9600 or 19200 bauds, even parity only, slaves 1 to 10, then the other
+At 9600 or 19200 baud, even parity only, slaves 1 to 10, then the other
 slaves of the bus:
 $ mbtcp-rtu-scan -b 9600,19200 --parity E -a 1-10 --all /dev/ttyUSB0
 
@@ -61,7 +61,13 @@ import subprocess
 import sys
 from dataclasses import dataclass, field
 
-from ..constants import EXP_TXT
+from ..constants import (
+    EXP_TXT,
+    READ_COILS,
+    READ_DISCRETE_INPUTS,
+    READ_HOLDING_REGISTERS,
+    READ_INPUT_REGISTERS,
+)
 from ._common import (
     MAX_SLAVE_ADDRESS,
     SERIAL_MISSING_MSG,
@@ -77,7 +83,7 @@ from ._common import (
 )
 
 try:
-    from serial import PARITY_EVEN, PARITY_NONE, PARITY_ODD, Serial
+    from serial import Serial
 except ModuleNotFoundError as _exc:
     # pyserial is optional: give the way to install it instead of a bare "No module named 'serial'"
     if _exc.name != 'serial':
@@ -85,12 +91,13 @@ except ModuleNotFoundError as _exc:
     raise ModuleNotFoundError(SERIAL_MISSING_MSG, name='serial') from _exc
 
 from ._rtu import (
-    MAX_RTU_FRAME,
     MIN_EOF_DELAY,
+    PARITIES,
     SERIAL_IO_ERRORS,
     ModbusRTUFrame,
     hexdump,
     open_serial,
+    read_rtu_frame,
     t35,
 )
 
@@ -98,16 +105,15 @@ logger = logging.getLogger('mbtcp-rtu-scan')
 
 # from the most common to the least common
 BAUDRATES = (9600, 19200, 38400, 115200, 57600, 4800, 2400, 1200, 14400, 28800, 76800, 230400)
-PARITIES = ('N', 'E', 'O')
 # 2 stop bits: tried with no parity only (8N2, the format of the Modbus spec without parity), unless --stopbits is given
 STOPBITS = (1, 2)
-PYSERIAL_PARITY = {'N': PARITY_NONE, 'E': PARITY_EVEN, 'O': PARITY_ODD}
 # the read functions (1 item at address 0): code -> name of the item
-FUNCTIONS = {1: 'coil', 2: 'discrete input', 3: 'holding register', 4: 'input register'}
-DEFAULT_FUNCTION = 3
+FUNCTIONS = {READ_COILS: 'coil', READ_DISCRETE_INPUTS: 'discrete input', READ_HOLDING_REGISTERS: 'holding register',
+             READ_INPUT_REGISTERS: 'input register'}
+DEFAULT_FUNCTION = READ_HOLDING_REGISTERS
 DEFAULT_TIMEOUT = 0.6
-# the longest answer of the requests (1 register): address, function, byte count, 2 bytes, CRC
-MAX_ANSWER = 7
+# the longest response of the requests (1 register): address, function, byte count, 2 bytes, CRC
+MAX_RESPONSE = 7
 # max number of hints printed when no slave is found
 MAX_HINTS = 20
 # width of the progress line rewritten in place on a terminal
@@ -192,8 +198,8 @@ def serial_formats(args: argparse.Namespace) -> list[SerialFormat]:
 
 
 @dataclass
-class Answer:
-    """The answer of a slave to a probe: valid (the slave answers with these settings) or a hint."""
+class Response:
+    """The response of a slave to a probe: valid (the slave answers with these settings) or a hint."""
     address: int
     frame: bytes
     valid: bool
@@ -205,7 +211,8 @@ class Answer:
             return f'exception {code:#04x} ({EXP_TXT.get(code, "unknown")})'
         function = self.frame[1]
         # a bit (coil, discrete input): the low bit of the first data byte; a register: 2 bytes, big endian
-        value = self.frame[3] & 1 if function in (1, 2) else struct.unpack('>H', self.frame[3:5])[0]
+        is_bit = function in (READ_COILS, READ_DISCRETE_INPUTS)
+        value = self.frame[3] & 1 if is_bit else struct.unpack('>H', self.frame[3:5])[0]
         return f'{FUNCTIONS[function]} 0 = {value}'
 
 
@@ -230,62 +237,46 @@ class Scanner:
         """Set a baud rate and format on the port, False if the port refuses it (it is then skipped)."""
         try:
             self.port.baudrate = fmt.baudrate
-            self.port.parity = PYSERIAL_PARITY[fmt.parity]
+            self.port.parity = PARITIES[fmt.parity]
             self.port.stopbits = fmt.stopbits
         except REFUSED_ERRORS as e:
             self.show_line(f'{fmt}: refused by the serial port, skipped ({e})')
             return False
         return True
 
-    def read_frame(self, first_byte_timeout: float, end_of_frame: float) -> bytes:
-        """Wait for the first byte, then read up to a silence (the end of the frame), MAX_RTU_FRAME bytes at most.
-
-        A line that never goes silent (another master, a wrong baud rate on a busy bus) can't hold the scan: the read
-        stops at the size of the largest frame (the next probe flushes the rest).
-        """
-        self.port.timeout = first_byte_timeout
-        frame = bytearray(self.port.read(1))
-        self.port.timeout = end_of_frame
-        while frame and len(frame) < MAX_RTU_FRAME:
-            chunk = self.port.read(min(max(self.port.in_waiting, 1), MAX_RTU_FRAME - len(frame)))
-            if not chunk:
-                break
-            frame += chunk
-        return bytes(frame)
-
-    def probe(self, address: int) -> Answer | None:
-        """Send the read request to address: its answer (valid or not), None if nothing is received."""
+    def probe(self, address: int) -> Response | None:
+        """Send the read request to address: its response (valid or not), None if nothing is received."""
         port = self.port
         request = ModbusRTUFrame()
         request.build(struct.pack('>BHH', self.function, 0, 1), address)
         char_time = t35(port.baudrate, port.bytesize, port.parity, port.stopbits) / 3.5
         end_of_frame = self.eof if self.eof is not None else max(3.5 * char_time, MIN_EOF_DELAY)
-        # the response time of the slave, plus the time to send the request and the answer
-        first_byte_timeout = self.timeout + (len(request.raw) + MAX_ANSWER) * char_time
+        # the response time of the slave, plus the time to send the request and the response
+        first_byte_timeout = self.timeout + (len(request.raw) + MAX_RESPONSE) * char_time
         port.reset_input_buffer()
         logger.debug('RTU Tx %s', request)
         port.write(request.raw)
         port.flush()
-        frame = self.read_frame(first_byte_timeout, end_of_frame)
+        frame = read_rtu_frame(port, first_byte_timeout, end_of_frame)
         # an adapter with a local echo (some RS-485 adapters) returns the request first
         if frame.startswith(request.raw):
-            frame = frame[len(request.raw):] or self.read_frame(first_byte_timeout, end_of_frame)
+            frame = frame[len(request.raw):] or read_rtu_frame(port, first_byte_timeout, end_of_frame)
         if not frame:
             return None
         logger.debug('RTU Rx %s', hexdump(frame))
-        return Answer(address, frame, self.is_answer(ModbusRTUFrame(frame), address))
+        return Response(address, frame, self.is_response(ModbusRTUFrame(frame), address))
 
-    def is_answer(self, frame: ModbusRTUFrame, address: int) -> bool:
-        """True if frame is the answer of address to the request: a response or an exception, of the right size.
+    def is_response(self, frame: ModbusRTUFrame, address: int) -> bool:
+        """True if frame is the response of address to the request: a response or an exception, of the right size.
 
         The request reads one coil, input or register: a response has exactly its byte (a bit) or its 2 bytes (a
         register), with this byte count. Another one (like a byte count of 0, where describe() would read the CRC as
-        the value) is not the answer of a slave with these settings.
+        the value) is not the response of a slave with these settings.
         """
         if not frame.is_valid or frame.slave_address != address:
             return False
         if frame.function_code == self.function:
-            byte_count = 1 if self.function in (1, 2) else 2
+            byte_count = 1 if self.function in (READ_COILS, READ_DISCRETE_INPUTS) else 2
             return frame.raw[2] == byte_count and len(frame.raw) == 5 + byte_count
         return frame.function_code == self.function | 0x80 and len(frame.raw) == 5
 
@@ -298,8 +289,8 @@ class Scanner:
         """Print text on its own line, over the progress line on a terminal."""
         print(('\r' + text.ljust(LINE_WIDTH)) if self.live else text, flush=True)
 
-    def find(self, formats: list[SerialFormat], addresses: list[int]) -> Answer | None:
-        """Try every address with every format: the answer of the first slave found (the port keeps its format)."""
+    def find(self, formats: list[SerialFormat], addresses: list[int]) -> Response | None:
+        """Try every address with every format: the response of the first slave found (the port keeps its format)."""
         label = ('address ' if len(addresses) == 1 else 'addresses ') + ranges(addresses)
         for fmt in formats:
             if not self.set_format(fmt):
@@ -308,32 +299,32 @@ class Scanner:
                 print(f'test: {fmt}, {label}', flush=True)
             for address in addresses:
                 self.show_progress(f'test: {fmt}, address {address} ({ranges(addresses)})')
-                answer = self.probe(address)
-                if answer is not None and answer.valid:
+                response = self.probe(address)
+                if response is not None and response.valid:
                     if self.live:
                         print()
-                    return answer
-                if answer is not None:
-                    self.hints.append(f'{fmt}, address {address}: {hexdump(answer.frame)}')
+                    return response
+                if response is not None:
+                    self.hints.append(f'{fmt}, address {address}: {hexdump(response.frame)}')
             if self.live:
                 self.show_line(f'test: {fmt}, {label}: no answer')
         return None
 
-    def scan_bus(self, found: int) -> list[Answer]:
+    def scan_bus(self, found: int) -> list[Response]:
         """Every other address with the format of the port: the other slaves of the bus."""
-        answers = []
+        responses = []
         for address in range(1, MAX_SLAVE_ADDRESS + 1):
             if address == found:
                 continue
             self.show_progress(f'test: address {address} (1-{MAX_SLAVE_ADDRESS})')
-            answer = self.probe(address)
-            if answer is not None and answer.valid:
-                self.show_line(f'slave found at address {address}, answer: {answer.describe()}')
-                answers.append(answer)
+            response = self.probe(address)
+            if response is not None and response.valid:
+                self.show_line(f'slave found at address {address}, answer: {response.describe()}')
+                responses.append(response)
         self.show_progress('')
         if self.live:
             print('\r', end='')
-        return answers
+        return responses
 
 
 # --- command line ---
@@ -387,7 +378,7 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument('-a', '--address', type=address_list, default=list(range(1, MAX_SLAVE_ADDRESS + 1)),
                         metavar='ADDRESSES',
                         help=f'slave addresses, in the order to try, like 1-10,247 (default: 1-{MAX_SLAVE_ADDRESS})')
-    functions = ', '.join(f'{code} {name}s' for code, name in FUNCTIONS.items())
+    functions = ', '.join(f'{func_code} {name}s' for func_code, name in FUNCTIONS.items())
     parser.add_argument('-F', '--function', type=int, choices=list(FUNCTIONS), default=DEFAULT_FUNCTION,
                         help=f'read function of the requests: {functions} (default: {DEFAULT_FUNCTION})')
     parser.add_argument('-t', '--timeout', type=positive_float, default=DEFAULT_TIMEOUT,
@@ -421,20 +412,20 @@ def scan(port: Serial, args: argparse.Namespace) -> int:
     name = FUNCTIONS[args.function]
     print(f'probe request: read {name}s (function {args.function:#04x}) of {name} 0, response timeout '
           f'{args.timeout:g} s', flush=True)
-    answer = scanner.find(formats, args.address)
-    if answer is None:
+    response = scanner.find(formats, args.address)
+    if response is None:
         print('\nno slave found')
         print_hints(scanner.hints)
         return 1
-    fmt = SerialFormat(port.baudrate, {v: k for k, v in PYSERIAL_PARITY.items()}[port.parity], int(port.stopbits))
-    print(f'\nslave found at address {answer.address} ({fmt}), answer: {answer.describe()}')
+    fmt = SerialFormat(port.baudrate, {v: k for k, v in PARITIES.items()}[port.parity], int(port.stopbits))
+    print(f'\nslave found at address {response.address} ({fmt}), answer: {response.describe()}')
     print('\nto use these settings with the Modbus/TCP to Modbus/RTU gateway:')
     print('  ' + tcp2rtu_command(args, fmt))
     print('\nor to send requests to the slave from the command line:')
-    print('  ' + client_command(args, fmt, answer.address))
+    print('  ' + client_command(args, fmt, response.address))
     if args.all:
         print(f'\nother slaves at {fmt}:')
-        if not scanner.scan_bus(answer.address):
+        if not scanner.scan_bus(response.address):
             print('none')
     return 0
 

@@ -18,7 +18,7 @@ from ._common import (
 )
 
 try:
-    from serial import PARITY_NONE, Serial, serialutil
+    from serial import PARITY_EVEN, PARITY_NONE, PARITY_ODD, Serial, serialutil
 except ModuleNotFoundError as _exc:
     # pyserial is optional: give the way to install it instead of a bare "No module named 'serial'"
     if _exc.name != 'serial':
@@ -60,6 +60,8 @@ if sys.platform != 'win32':
     # escape from reset_input_buffer()/flush() when the adapter is unplugged
     SERIAL_IO_ERRORS += (termios.error,)
 
+# the parities of the serial tools (the letter of their options) -> the ones of pyserial
+PARITIES = {'N': PARITY_NONE, 'E': PARITY_EVEN, 'O': PARITY_ODD}
 # delay between two attempts to reopen a lost serial port (seconds)
 RECONNECT_DELAY = 1.0
 # max time between two checks of the stop flag of a gateway, while it waits for something (seconds)
@@ -101,6 +103,31 @@ def open_serial(device: str, **settings: Any) -> Serial:
         if e.errno in (errno.EAGAIN, errno.EWOULDBLOCK):
             raise serialutil.SerialException(e.errno, f'port {device} is already used by another program') from e
         raise
+
+
+def read_rtu_frame(port: Serial, first_byte_timeout: float, end_of_frame: float) -> bytes:
+    """Wait for the first byte of a frame, then read up to a silence (the end of the frame), MAX_RTU_FRAME bytes at
+    most: a line that never goes silent (another master, a wrong baud rate on a busy bus) can't hold the caller.
+
+    :param port: the serial port
+    :param first_byte_timeout: max wait for the first byte (s)
+    :param end_of_frame: the silence that ends a frame (s)
+    :returns: the raw frame, empty if nothing is received before first_byte_timeout
+    :raises serialutil.SerialException: on serial I/O error (or another one of SERIAL_IO_ERRORS)
+    """
+    port.timeout = first_byte_timeout
+    frame = bytearray(port.read(1))
+    if not frame:
+        return b''
+    port.timeout = end_of_frame
+    # pyserial ignores inter_byte_timeout on POSIX, and read(n) waits for n bytes or the full timeout: read what is
+    # already buffered (or 1 byte) in a loop
+    while len(frame) < MAX_RTU_FRAME:
+        chunk = port.read(min(max(port.in_waiting, 1), MAX_RTU_FRAME - len(frame)))
+        if not chunk:
+            break
+        frame += chunk
+    return bytes(frame)
 
 
 def t35(baudrate: int, bytesize: int, parity: str, stopbits: float) -> float:
@@ -224,7 +251,7 @@ def response_matches(req_pdu: bytes, resp_pdu: bytes) -> bool:
 
     Used by both gateways, for the responses they relay:
 
-    - mbtcp-tcp2rtu: RTU frames have no transaction id, a late reply of a slave (after the timeout of the previous
+    - mbtcp-tcp2rtu: RTU frames have no transaction id, a late response of a slave (after the timeout of the previous
       request) can only be told apart from the expected one by its content;
     - mbtcp-rtu2tcp: the response of the Modbus/TCP server is written on the serial line as is, in one RTU frame with a
       valid CRC at its end. Bytes after the fields of the response would be read as the next frame by a slave that
