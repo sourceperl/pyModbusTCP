@@ -409,7 +409,8 @@ def print_hints(hints: list[str]) -> None:
 
 def scan(port: Serial, args: argparse.Namespace) -> int:
     """Find a slave, then the other slaves of the bus with --all: the exit status."""
-    # the address in test on the line of its format: on a terminal only, and not with the frames of the debug log
+    # the address in test on the line of its format: on a terminal only, and not with the frames (-x) or the debug
+    # messages (-d), written on the same terminal
     live = sys.stdout.isatty() and not (args.frames or args.debug)
     scanner = Scanner(port, args.function, args.timeout, args.eof, live=live)
     formats = serial_formats(args)
@@ -436,7 +437,7 @@ def scan(port: Serial, args: argparse.Namespace) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
-    # the frames are only logged in debug mode
+    # the frames are only logged with --frames (-x), the other debug messages with --debug (-d)
     setup_logging(logger, debug=args.debug, frames=args.frames)
     port = None
     try:

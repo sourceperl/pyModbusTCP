@@ -199,6 +199,7 @@ class Guard(StoreWrapper):
 
     access is an Access (Access.READ or Access.WRITE), space a Space. The function returns True to allow the access,
     False to refuse it ("illegal data address" exception), or raises a ModbusException for another exception code.
+    Any other result than True (like None, a forgotten return, or 1) refuses the access too.
     """
 
     def __init__(self, store: DataStore, check: Callable[[RequestContext, Access, Space, int, int], bool]) -> None:

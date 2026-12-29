@@ -16,7 +16,7 @@ The library only needs the standard library. Two optional extras add the :doc:`c
 
 .. code-block:: bash
 
-    pip install "pyModbusTCP[serial]"   # pyserial, for the Modbus TCP/RTU gateways and the RTU scanner
+    pip install "pyModbusTCP[serial]"   # pyserial, for the gateways, the RTU scanner and mbtcp-client --serial
     pip install "pyModbusTCP[cli]"      # the mbtcp-* commands in the PATH (with pyserial)
 
 .. tip::

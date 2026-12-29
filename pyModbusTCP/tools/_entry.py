@@ -1,7 +1,8 @@
 """Entry points of the command line tools (console scripts of pyModbusTCP-cli and "python -m pyModbusTCP.tools").
 
 A tool module is only imported when it is run: the serial tools (the gateways, mbtcp-rtu-scan) import pyserial, an
-optional dependency, so a missing pyserial must only affect them, and with a clear message.
+optional dependency, so a missing pyserial must only affect them, and with a clear message (mbtcp-client only imports it
+with --serial).
 """
 
 import importlib

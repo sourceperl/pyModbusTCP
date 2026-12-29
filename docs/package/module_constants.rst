@@ -79,7 +79,7 @@ The tuples of codes:
 - ``SUPPORTED_FUNCTION_CODES``: the functions implemented by the client and the server of the package, all the codes
   of the table but 0x07, 0x0B, 0x0C, 0x11, 0x14 to 0x16 and 0x18 (``ModbusClient.custom_request()`` sends any other
   code, a handler of the server answers it). These codes are known for ``read_only`` (0x15, 0x16) and for the size of
-  a request relayed by ``mbtcp-tcp2rtu`` to the serial line.
+  a request relayed by the gateways (``mbtcp-tcp2rtu`` and ``mbtcp-rtu2tcp``).
 - ``WRITE_FUNCTION_CODES``: the standard functions that write data, 0x05, 0x06, 0x0F, 0x10, 0x15, 0x16 and 0x17.
   ``ModbusServer(read_only=True)`` refuses them whatever their handler: 0x15 and 0x16 are not implemented, but a
   handler of the application (or a gateway) could answer them.

@@ -451,7 +451,9 @@ All the tools print their version (the one of pyModbusTCP) with ``-v/--version``
 
 The exit status of ``mbtcp-client`` is 0 on success, 1 if the request failed, 2 for an invalid parameter and 130 for
 a request interrupted by Ctrl-C (Ctrl-C is the normal end of a read repeated with ``-i``: 0): it can be used in a
-shell script.
+shell script. The one of ``mbtcp-server`` and of the gateways is 0 for a normal stop (Ctrl-C or SIGTERM), 1 if the
+serial port can't be opened at startup (gateways only) and 2 for an invalid parameter, or if the server can't listen
+(``mbtcp-server`` and ``mbtcp-tcp2rtu``).
 
 Security
 --------

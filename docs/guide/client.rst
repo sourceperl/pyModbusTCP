@@ -218,8 +218,8 @@ Broadcast through a TCP to RTU gateway
 
 Behind a TCP to RTU gateway, the unit id 0 is the broadcast address of the serial line: every slave executes the
 request, none of them answers. ``broadcast=True`` sends a write request to the unit id 0 (whatever the
-:attr:`~.ModbusClient.unit_id` of the client) and returns ``True`` as soon as the request is sent, without waiting for
-a reply:
+:attr:`~.ModbusClient.unit_id` of the client) and returns as soon as the request is sent, without waiting for a reply:
+``True`` for a write function, the PDU sent for ``custom_request()``:
 
 .. code-block:: python
 
@@ -231,7 +231,7 @@ a reply:
 
     c.read_holding_registers(0, 4)                          # a normal request to the unit 1
 
-- ``True`` means "sent", not "done": nobody confirms a broadcast.
+- ``True`` (or the PDU of ``custom_request()``) means "sent", not "done": nobody confirms a broadcast.
 - Only the write functions take ``broadcast`` (0x05, 0x06, 0x0F, 0x10, and 0x15, 0x16 with ``custom_request()``): a
   read has no meaning without a reply.
 - Some gateways answer a broadcast anyway (an echo, or an exception after their timeout): this late reply is ignored

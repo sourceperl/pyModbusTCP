@@ -24,7 +24,7 @@ WRITE_READ_MULTIPLE_REGISTERS = 0x17
 READ_FIFO_QUEUE = 0x18
 ENCAPSULATED_INTERFACE_TRANSPORT = 0x2B
 # the functions implemented by the client and the server (not 0x07, 0x0B, 0x0C, 0x11 and 0x14 to 0x16, 0x18: only known
-# for read_only and for the size of a request relayed by mbtcp-tcp2rtu)
+# for read_only and for the size of a request relayed by mbtcp-tcp2rtu or mbtcp-rtu2tcp)
 SUPPORTED_FUNCTION_CODES = (READ_COILS, READ_DISCRETE_INPUTS, READ_HOLDING_REGISTERS, READ_INPUT_REGISTERS,
                             WRITE_SINGLE_COIL, WRITE_SINGLE_REGISTER, WRITE_MULTIPLE_COILS, WRITE_MULTIPLE_REGISTERS,
                             WRITE_READ_MULTIPLE_REGISTERS, ENCAPSULATED_INTERFACE_TRANSPORT)

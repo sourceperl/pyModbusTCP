@@ -36,7 +36,8 @@ if TYPE_CHECKING:
     from serial import Serial
     from serial.rs485 import RS485Settings
 
-# the serial tools (the gateways, mbtcp-rtu-scan) need pyserial, an optional dependency of pyModbusTCP
+# the serial tools (the gateways, mbtcp-rtu-scan and mbtcp-client --serial) need pyserial, an optional dependency of
+# pyModbusTCP
 SERIAL_MISSING_MSG = 'this tool needs pyserial: pip install "pyModbusTCP[serial]" (or pyModbusTCP-cli)'
 
 # README section about the privileged port 502

@@ -29,6 +29,11 @@ $ mbtcp-server                                       # localhost, port 502 (Linu
 $ mbtcp-server -p 5020                               # a port that needs no privilege
 $ mbtcp-server -p 0                                  # a free port chosen by the system (see "Listening on" in the log)
 $ mbtcp-server -H 192.168.1.10 -A 192.168.1.0/24 --read-only --log-changes
+
+EXIT STATUS
+-----------
+0 normal stop (Ctrl-C or SIGTERM), 2 invalid parameter, or the server can't listen (port already in use, port 502
+without the privilege...).
 """
 
 import argparse

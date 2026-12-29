@@ -532,6 +532,9 @@ class MemoryStore(DataStore):
         :param default_bit: startup value of the coils and the discrete inputs (default False)
         :param default_word: startup value of the registers (default 0)
         :raises TypeError: if default_bit is not a bool (like the text 'False'), or default_word not an int
+        :raises ValueError: if size, coils, discrete_inputs, holding_registers or input_registers is not an int between
+            0 and 65536 (a value of another type too), nor a range in 0 to 65535 for the last four, or if default_word
+            is out of 0 to 65535
         """
         sizes = {Space.COILS: coils, Space.DISCRETE_INPUTS: discrete_inputs,
                  Space.HOLDING_REGISTERS: holding_registers, Space.INPUT_REGISTERS: input_registers}

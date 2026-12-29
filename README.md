@@ -3,7 +3,8 @@
 A simple Modbus/TCP client and server library for Python.
 
 pyModbusTCP is pure Python code without any extension. The library (client, server, codec) only needs the standard
-library; the serial tools (gateways TCP/RTU and RTU scanner) need pyserial, an optional dependency (extra `serial`).
+library; the serial tools (gateways TCP/RTU, RTU scanner and `mbtcp-client --serial`) need pyserial, an optional
+dependency (extra `serial`).
 
 ## Tests
 

@@ -105,7 +105,8 @@ class ModbusServer:
         :type ipv6: bool
         :param dual_stack: with ipv6=True and host '::', also accept the IPv4 clients on the IPv6 socket (every IPv4
             and IPv6 interface), given as IPv4-mapped addresses (::ffff:a.b.c.d). ValueError with another host (like
-            '::1' or 'localhost': no IPv4 client could reach it). Default False: an IPv6 server only
+            '::1' or 'localhost': no IPv4 client could reach it), but an IPv4-mapped address ('::ffff:192.168.1.10', an
+            IPv4 client can reach it on Linux). Default False: an IPv6 server only
             accepts IPv6 clients, on every system (IPV6_V6ONLY is always set, never left to the system default,
             which is a dual stack on Linux). ValueError without ipv6=True
         :type dual_stack: bool

@@ -138,7 +138,8 @@ Transactions
 Every request of a client runs in a transaction of the store: no other request (or application access) can run
 during it, and if it fails, every value it wrote is restored. The function "write/read multiple registers" (0x17)
 writes then reads in one transaction: its response contains its own write, and if the read fails (an invalid
-address), the write is cancelled.
+address), the values written in memory are restored (not what the ``write`` function of a mapped range did, see
+"Computed values").
 
 The application uses a transaction to change several values at once, even in several spaces: a client never sees a
 part of the update.
@@ -260,8 +261,9 @@ limit). The application (``store.app``) always waits. The same holds for the che
 
 A ``write`` function runs in the transaction of the request, and the store accesses it does join this transaction:
 it can compute a result that the same request reads back. With function 0x17, a client writes a command and reads its
-result in one request; a ``ModbusException`` raised by the function cancels the whole request. See the
-:doc:`../examples/server_mailbox` example.
+result in one request; a ``ModbusException`` raised by the function cancels the whole request: every value it wrote in
+memory is restored. What the function did outside the store (or a function already run, if the read of 0x17 fails after
+it) is not undone. See the :doc:`../examples/server_mailbox` example.
 
 Access rules
 ------------

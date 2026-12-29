@@ -1,4 +1,4 @@
-"""The Modbus/RTU side of the serial tools (mbtcp-tcp2rtu, mbtcp-rtu2tcp, mbtcp-rtu-scan): frames, timings, errors.
+"""The Modbus/RTU side of the serial tools (gateways, mbtcp-rtu-scan, mbtcp-client --serial): frames, timings, errors.
 
 Needs pyserial, like these tools (pip install "pyModbusTCP[serial]").
 """

@@ -224,7 +224,8 @@ def write_read_multiple_registers(req: Request) -> bytes:
     """Function Write Read Multiple Registers (0x17).
 
     The write is done before the read, in one transaction: no other access can occur between them, and if the read
-    fails (like an invalid address), the write is cancelled.
+    fails (like an invalid address), the values written in memory are restored (not what the write function of a
+    mapped range did, see MemoryStore.map()).
     """
     (read_address, read_quantity, write_address, write_quantity, byte_count) = req.unpack('>HHHHB', 1, 10)
     if not (1 <= write_quantity <= MAX_WRITE_READ_REGS and byte_count == write_quantity * 2
