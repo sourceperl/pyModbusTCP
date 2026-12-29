@@ -2966,7 +2966,7 @@ def test_rtu_scan_not_found(capsys: pytest.CaptureFixture[str], monkeypatch: pyt
     assert status == 1
     assert '9600 8N1: refused by the serial port, skipped' in out
     assert 'no slave found' in out
-    assert '19200 8N1, address 3: [3 bytes] ff 13 00' in out
+    assert '19200 8N1, address 3: [3 bytes] FF 13 00' in out
 
 
 def test_rtu_scan_echo(capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:

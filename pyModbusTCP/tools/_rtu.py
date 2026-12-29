@@ -82,8 +82,8 @@ __all__ = ['BROADCAST_ADDRESS', 'MAX_RTU_FRAME', 'MAX_SLAVE_ADDRESS', 'MIN_EOF_D
 
 
 def hexdump(data: bytes) -> str:
-    """Format a raw frame for logs, like "[8 bytes] 01 03 00 00 00 01 84 0a"."""
-    return f"[{len(data)} bytes] {data.hex(' ')}"
+    """Format a raw frame for logs, like "[8 bytes] 01 03 00 00 00 01 84 0A"."""
+    return f"[{len(data)} bytes] {data.hex(' ').upper()}"
 
 
 def open_serial(device: str, **settings: Any) -> Serial:

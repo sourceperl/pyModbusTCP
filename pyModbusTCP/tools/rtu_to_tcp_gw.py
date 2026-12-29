@@ -142,8 +142,8 @@ $ mbtcp-rtu2tcp --rs485 --rs485-rts-tx low --rs485-rts-rx high -a 30 /dev/ttyRS4
 
 Add -d (--debug) to log every RTU frame exchanged on the serial line, as a
 hex dump (Rx = master to gateway, Tx = gateway to master), e.g.:
-    DEBUG [mbtcp-rtu2tcp       ] RTU Rx [8 bytes] 1e 03 00 00 00 01 8f 8d (CRC OK)
-    DEBUG [mbtcp-rtu2tcp       ] RTU Tx [7 bytes] 1e 03 02 12 34 4d f6
+    DEBUG [mbtcp-rtu2tcp       ] RTU Rx [8 bytes] 1E 03 00 00 00 01 8F 8D (CRC OK)
+    DEBUG [mbtcp-rtu2tcp       ] RTU Tx [7 bytes] 1E 03 02 12 34 4D F6
 
 See --help for all options.
 """

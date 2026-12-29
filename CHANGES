@@ -337,6 +337,7 @@ Revision history for pyModbusTCP
     - mbtcp-client: with -i and -d on a terminal, the table is refreshed in place like without -d, the frames of the
       last request are below it (they were mixed with the tables, one after the other). A line wider than the
       terminal (the table of registers on 80 columns) is cut, it shifted the screen.
+    - tools: the frames of the serial line are in uppercase in the logs, like the ones of Modbus/TCP.
     - tools/code_audit.sh: new check pyright, run by default (a second type checker, the one of Pylance in VS Code).
     - gateways: they stop within about 5 s, whatever the timeout -t.
     - gateways: the messages of a lost serial port (I/O error, failed reopen, reopened) and of a serial worker that
