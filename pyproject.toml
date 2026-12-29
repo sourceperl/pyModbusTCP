@@ -62,6 +62,10 @@ ignore = ["N999"]
 [tool.mypy]
 strict = true
 
+[tool.pyright]
+# the directories out of tools/code_audit.sh, then the default ones of pyright (replaced by this list)
+exclude = ["**/build", "**/docs", "**/lab", "**/venv", "**/node_modules", "**/__pycache__", "**/.*"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 # -ra: summary of skipped/failed tests at the end, strict: a typo in a marker or in this config is an error

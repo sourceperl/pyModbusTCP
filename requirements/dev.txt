@@ -11,6 +11,10 @@
 twine==7.0.0
 # linter of tools/code_audit.sh
 ruff==0.17.6
+# second type checker of tools/code_audit.sh (the one of Pylance in VS Code), and the Node.js that runs it: without this
+# wheel, pyright takes the Node.js of the system or downloads one, not pinned (the case of a system without this wheel)
+pyright==1.1.414
+nodejs-wheel-binaries==24.19.0; platform_machine in "x86_64 AMD64 aarch64 arm64 ARM64"
 # known vulnerabilities of the packages of the dev venv and of docs/requirements.txt (tools/code_audit.sh pip-audit)
 pip-audit==2.10.1
 # editable install without build isolation (pip install --no-build-isolation --editable ., backend hatchling)

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 #
-# Code audit of the repository: flake8, mypy and ruff (and optionally the tests and the known vulnerabilities of the
-# dependencies), with the tools of a Python interpreter (the dev venv of ./init_dev_venv.sh), then a summary. The exit
-# status is 1 if any check fails.
+# Code audit of the repository: flake8, mypy, pyright and ruff (and optionally the tests and the known vulnerabilities
+# of the dependencies), with the tools of a Python interpreter (the dev venv of ./init_dev_venv.sh), then a summary.
+# The exit status is 1 if any check fails.
 #
 # Usage:
 #   tools/code_audit.sh [-a] [-s] [-p PYTHON] [-o FILE] [-h] [CHECK...]
@@ -14,15 +14,17 @@
 #   -o FILE      also write the full report to FILE
 #   -h           show this help
 #
-# Checks: flake8, mypy, ruff, pytest, pip-audit, or all (default: flake8 mypy ruff).
+# Checks: flake8, mypy, pyright, ruff, pytest, pip-audit, or all (default: flake8 mypy pyright ruff).
 # pip-audit looks for the known vulnerabilities (PyPI advisory database) of the packages installed for PYTHON (the
 # editable installs of this checkout excepted) and of every pin of requirements/ and docs/requirements.txt, for every
-# Python release and system (a pin of one Python release or system only, the docs build): it needs the network, so it's not a default
-# check.
+# Python release and system (a pin of one Python release or system only, the docs build): it needs the network, so
+# it's not a default check.
 # The summary at the end gives the result of each check (number of issues, tests passed/failed) and its duration.
 # The tools are run as modules of PYTHON (python -m mypy...), never from the PATH: the versions and the installed
 # packages (pyserial, type stubs, hatchling) are those of the venv, like in the CI. mypy uses the [tool.mypy]
-# settings of pyproject.toml (strict). Not audited: build/, docs/, lab/, venv/ and .venv/.
+# settings of pyproject.toml (strict), pyright the [tool.pyright] ones: both check the types, but each one finds errors
+# that the other accepts (Pylance, the Python extension of VS Code, is based on pyright). Not audited: build/, docs/,
+# lab/, venv/ and .venv/.
 
 set -euo pipefail
 
@@ -30,17 +32,19 @@ PYTHON=""
 OUT_FILE=""
 RUN_ALL=0
 SUMMARY_ONLY=0
-ALL_CHECKS=(flake8 mypy ruff pytest pip-audit)
-DEFAULT_CHECKS=(flake8 mypy ruff)
+ALL_CHECKS=(flake8 mypy pyright ruff pytest pip-audit)
+DEFAULT_CHECKS=(flake8 mypy pyright ruff)
 
-# directories out of the audit (same list for every tool)
+# directories out of the audit (same list for every tool; for pyright: exclude of [tool.pyright] in pyproject.toml, it
+# has no option for them)
 EXCLUDED_DIRS=(build docs lab venv .venv)
 
-# packages of the dev venv (see init_dev_venv.sh) that change the results of mypy when they are missing
+# packages of the dev venv (see init_dev_venv.sh) that change the results of mypy and pyright when they are
+# missing
 TYPING_PACKAGES=(types-pyserial pyserial hatchling)
 
 usage() {
-    sed -n '3,25p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '3,27p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 # check_module CHECK: the Python module of the tool of a check (python -m MODULE), its name with "_" for "-"
@@ -151,6 +155,8 @@ trap 'rm -rf "$TMP_DIR"' EXIT
 
 # the outputs of the tools are shown as they come (not held in a buffer by Python when piped to tee)
 export PYTHONUNBUFFERED=1
+# pyright: no search of a newer release at each run (it needs the network), its version is pinned
+export PYRIGHT_PYTHON_IGNORE_WARNINGS=1
 
 # progress of the checks with -s (on the terminal, the report itself goes to a file)
 exec 3>&2
@@ -166,6 +172,10 @@ check_detail() {
             ;;
         mypy)
             grep -E '^(Found [0-9]+ errors? in|Success:)' "$log" | tail -n 1
+            ;;
+        pyright)
+            grep -E '^[0-9]+ errors?, [0-9]+ warnings?' "$log" | tail -n 1 \
+                | sed -E 's/, 0 warnings, 0 informations? *$//'
             ;;
         ruff)
             grep -E '^(Found [0-9]+ errors?|All checks passed)' "$log" | tail -n 1
@@ -253,14 +263,16 @@ audit() {
         printf '%-10s %s\n' "$check:" "$(tool_version "$check")"
     done
 
-    # without these packages mypy sees Any instead of their types (--ignore-missing-imports): results differ from CI
-    if contains mypy "${CHECKS[@]}"; then
+    # without these packages mypy sees Any instead of their types (--ignore-missing-imports): results differ from CI,
+    # and pyright reports their imports as errors
+    if contains mypy "${CHECKS[@]}" || contains pyright "${CHECKS[@]}"; then
         local pkg missing_pkgs=()
         for pkg in "${TYPING_PACKAGES[@]}"; do
             "$PYTHON" -c "import importlib.metadata as m; m.distribution('$pkg')" 2>/dev/null || missing_pkgs+=("$pkg")
         done
         if [[ ${#missing_pkgs[@]} -gt 0 ]]; then
-            echo "Warning: not installed for mypy: ${missing_pkgs[*]} (their imports are typed Any, see ./init_dev_venv.sh)"
+            echo "Warning: not installed for mypy and pyright: ${missing_pkgs[*]} (their types are unknown, see" \
+                 "./init_dev_venv.sh)"
         fi
     fi
 
@@ -279,6 +291,11 @@ audit() {
                 run_check mypy "$PYTHON" -m mypy . \
                     --ignore-missing-imports \
                     --exclude "$MYPY_EXCLUDE"
+                ;;
+            pyright)
+                # the packages of PYTHON, whatever the active venv
+                run_check pyright "$PYTHON" -m pyright \
+                    --pythonpath "$("$PYTHON" -c 'import sys; print(sys.executable)')"
                 ;;
             ruff)
                 run_check ruff "$PYTHON" -m ruff check . \

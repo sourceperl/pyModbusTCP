@@ -22,7 +22,7 @@ WITH_TOOLS=1
 # package pyModbusTCP-cli: the mbtcp-* commands of the tools of the library (pyModbusTCP.tools)
 TOOLS_DIR="pyModbusTCP-cli"
 
-# test and build tools, each at an exact version (the ones of the CI, and twine, ruff, pip-audit...): see this file
+# test and build tools, each at an exact version (the ones of the CI, and twine, ruff, pyright...): see this file
 DEV_REQUIREMENTS="requirements/dev.txt"
 
 usage() {

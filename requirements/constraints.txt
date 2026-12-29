@@ -38,6 +38,7 @@ more-itertools==11.2.1 ; platform_machine != 'ppc64le' and platform_machine != '
 msgpack==1.2.4            # via cachecontrol
 mypy-extensions==1.2.0    # via librt, mypy
 nh3==0.3.8                # via readme-renderer
+nodeenv==1.12.0           # via pyright
 packageurl-python==0.17.6  # via cyclonedx-python-lib
 pip-api==0.0.35           # via pip-audit
 pip-requirements-parser==32.0.1  # via pip-audit
@@ -58,6 +59,6 @@ secretstorage==3.5.0 ; platform_machine != 'ppc64le' and platform_machine != 's3
 sortedcontainers==2.4.0   # via cyclonedx-python-lib
 tomli==2.5.0              # via pip-audit
 tomli-w==1.2.0            # via pip-audit
-typing-extensions==4.16.0  # via cyclonedx-python-lib, mypy
+typing-extensions==4.16.0  # via cyclonedx-python-lib, mypy, pyright
 urllib3==2.8.0            # via id, requests, twine
 zipp==4.1.2 ; python_full_version < '3.12' and platform_machine != 'ppc64le' and platform_machine != 's390x'  # via importlib-metadata

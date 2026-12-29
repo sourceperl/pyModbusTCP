@@ -96,7 +96,7 @@ jobs:
         python -m pip install -r requirements/dev.txt
         python -m pip install --no-build-isolation ".[serial]"
         # lint and type check: here only (4 runs), not in each of the 10 runs of the job tests
-        # any error stops the build (the same checks as tools/code_audit.sh)
+        # any error stops the build (the checks of tools/code_audit.sh, except pyright, only run there)
         flake8 . --count --max-complexity=10 --max-line-length=120 --statistics --extend-exclude=build/,docs/
         ruff check --no-fix .
         mypy --strict pyModbusTCP

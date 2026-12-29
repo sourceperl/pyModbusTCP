@@ -331,6 +331,7 @@ Revision history for pyModbusTCP
     - Python 3.10 is not supported any more (breaking, requires-python >= 3.11), Python 3.15 declared (classifier) and
       tested by the CI.
     - tools: the serial port is opened in exclusive mode (breaking on Linux and macOS).
+    - tools/code_audit.sh: new check pyright, run by default (a second type checker, the one of Pylance in VS Code).
     - gateways: they stop within about 5 s, whatever the timeout -t.
     - gateways: the messages of a lost serial port (I/O error, failed reopen, reopened) and of a serial worker that
       doesn't respond are logged with a rate limit (one per 10 s, with their count): a port lost for days filled the
