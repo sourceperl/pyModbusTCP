@@ -2901,6 +2901,68 @@ def test_rtu_client_echo_is_a_setting() -> None:
     assert not port.buffer and not port.pending
 
 
+class UnpluggedSlave(SlavesSerial):
+    """The adapter is unplugged at the second request (in the write or in the read), and back at the second reopen."""
+
+    def __init__(self, lost_in: str) -> None:
+        super().__init__()
+        self.baudrate, self.parity = 19200, 'E'
+        self.lost_in = lost_in
+        self.plugged = True
+        self.open_calls = 0
+
+    def _check(self, name: str) -> None:
+        if name == self.lost_in and len(self.requests) == 1 and self.open_calls == 0:
+            self.plugged = False
+        if not (self.plugged and self.is_open):
+            raise OSError(5, 'Input/output error')
+
+    def write(self, data: bytes) -> int:
+        self._check('write')
+        return super().write(data)
+
+    def read(self, size: int = 1) -> bytes:
+        # (the request is already counted in a read: lost before the response of the second one)
+        if self.lost_in == 'read' and len(self.requests) == 2 and self.open_calls == 0:
+            self.plugged = False
+        self._check('')
+        return super().read(size)
+
+    def open(self) -> None:
+        self.open_calls += 1
+        if self.open_calls == 1:
+            raise OSError(2, 'No such file or directory')
+        self.plugged = self.is_open = True
+
+
+@pytest.mark.parametrize('lost_in', ['write', 'read'])
+def test_client_serial_reopen(lost_in: str, capsys: pytest.CaptureFixture[str],
+                              monkeypatch: pytest.MonkeyPatch) -> None:
+    """--serial and -i: a port lost while running is closed, then each read tries to reopen it."""
+    pytest.importorskip('serial')
+    from pyModbusTCP.tools import _rtu_client
+    port = UnpluggedSlave(lost_in)
+    monkeypatch.setattr(_rtu_client, 'open_serial', lambda *_args, **_kwargs: port)
+    reads = []
+
+    def four_reads(_delay: float) -> None:
+        # called after each read: Ctrl-C after the fourth one
+        reads.append(port.is_open)
+        if len(reads) == 4:
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(time, 'sleep', lambda delay: four_reads(delay) if delay == 7.0 else None)
+    status, out, err = run_client(capsys, ['--serial', 'COM9', '-b', '19200', '--parity', 'E', '-t', '0.2', '-u',
+                                           '17', 'read-holding', '0', '-i', '7', '-f', 'plain'])
+    assert status == 0 and reads == [True, False, False, True]
+    assert out.count('0 1234') == 2
+    errors = err.splitlines()
+    assert len(errors) == 2, err
+    assert errors[0].startswith(f'error: serial {lost_in} error: ') and 'Input/output error' in errors[0]
+    assert errors[1].startswith('error: unable to reopen the serial port: ') and 'No such file' in errors[1]
+    assert port.open_calls == 2 and not port.is_open  # closed at the end, not reopened
+
+
 def test_client_echo_needs_serial(capsys: pytest.CaptureFixture[str]) -> None:
     result = run_client(capsys, ['--echo', 'read-holding', '0'])
     assert result[0] == 2 and '--echo needs --serial' in result[2]

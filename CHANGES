@@ -340,6 +340,8 @@ Revision history for pyModbusTCP
     - client, server: the frames are logged (DEBUG) on their own loggers, pyModbusTCP.client.frames and
       pyModbusTCP.server.frames (new, the server didn't log them), children of pyModbusTCP.client and
       pyModbusTCP.server: their level can be set apart.
+    - mbtcp-client: with --serial and -i, a serial port lost while running (USB adapter unplugged, "Input/output
+      error") is reopened, each read failed until Ctrl-C.
     - tools: new option --frames (-x) to show the frames (of mbtcp-server and of the Modbus/TCP side of mbtcp-tcp2rtu
       too), --debug (-d) gives the other debug messages only (-xd: both).
     - mbtcp-client: an error is given with its cause ("connect error: [Errno 111] Connection refused"), and once with

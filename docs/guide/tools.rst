@@ -198,6 +198,10 @@ response. Without ``--echo`` (the default), there is no echo: it is never detect
 ``--serial``, the serial options without it. A broadcast (address 0) is not available: use ``mbtcp-tcp2rtu
 --allow-broadcast``.
 
+With ``-i``, a port lost while running (an USB adapter unplugged, "Input/output error") doesn't stop the reads: each one
+tries to reopen the port until the device is back. The port must be openable at startup. On Linux, an adapter plugged
+again can get another name (``/dev/ttyUSB1``): its link in ``/dev/serial/by-id/`` always has the same.
+
 Find the settings of a slave with mbtcp-rtu-scan
 ------------------------------------------------
 
@@ -256,7 +260,7 @@ the levels used, with ``(driver)`` for a level kept from the driver.
     # a board whose transceiver sends while RTS is not asserted (nRTS pin wired directly to the DE input)
     mbtcp-tcp2rtu --rs485 --rs485-rts-tx low --rs485-rts-rx high /dev/ttyRS485
 
-``mbtcp-rtu-scan`` has the same options. The mode is applied again when a lost port is reopened (gateways). A driver
+``mbtcp-rtu-scan`` has the same options. The mode is applied again when a lost port is reopened. A driver
 without RS-485 support (a pseudo-terminal, most USB adapters) refuses it at startup: the tool exits with the code 2.
 On Windows, only the default levels and delays are accepted; macOS has no RS-485 mode. Without these options, the
 RS-485 mode of the driver is not changed.
@@ -278,8 +282,8 @@ A serial port is for one tool at a time
 
 Two masters on the same serial line mix their frames. The gateways, ``mbtcp-rtu-scan`` and ``mbtcp-client --serial``
 open their port for themselves only: with a port already used by one of them, the next one stops with the error "is
-already used by another program" and the exit code 1. A gateway that lost its port (USB adapter unplugged) tries again
-until the port is free.
+already used by another program" and the exit code 1. A gateway, or ``mbtcp-client`` with ``-i``, that lost its port
+(USB adapter unplugged) tries again until the port is free.
 
 On Linux and macOS, this is a lock (``flock``) on the device: it doesn't stop a program that never takes this lock. On
 Windows, the system refuses any second program.

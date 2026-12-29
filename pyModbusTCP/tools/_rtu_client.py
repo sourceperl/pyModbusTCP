@@ -17,6 +17,7 @@ from ..client import ModbusClient
 from ..client._common import frames_logger, logger
 from ..client._errors import ModbusExcept, RequestError
 from ..constants import (
+    MB_CONNECT_ERR,
     MB_CRC_ERR,
     MB_FRAME_ERR,
     MB_RECV_ERR,
@@ -37,9 +38,15 @@ from ._rtu import (
     t35,
 )
 
+# a failed reopen: an I/O error, or the RS-485 mode refused by the driver (ValueError)
+REOPEN_ERRORS: tuple[type[BaseException], ...] = (ValueError, *SERIAL_IO_ERRORS)
+
 
 class RTUClient(ModbusClient):
     """A Modbus/RTU master on an open serial port: the unit id is the slave address (1 to 247).
+
+    A port lost during a request (USB adapter unplugged...) is closed, the request fails, and the next one tries to
+    reopen the port. A port closed by close() stays closed.
 
     :param port: the serial port (open), closed by close()
     :param slave_address: the address of the slave
@@ -57,6 +64,8 @@ class RTUClient(ModbusClient):
         #: and 0x06 is a copy of the request, an echo can't be told from it)
         self.echo = echo
         self._serial = port
+        # closed after an I/O error: reopened by the next request
+        self._port_lost = False
         char_time = t35(port.baudrate, port.bytesize, port.parity, port.stopbits) / 3.5
         # silence of the bus between two frames, and the one that ends a frame received
         self._interframe_delay = 3.5 * char_time
@@ -82,6 +91,7 @@ class RTUClient(ModbusClient):
 
     def close(self) -> None:
         """Close the serial port."""
+        self._port_lost = False
         port = getattr(self, '_serial', None)
         if port is not None:
             try:
@@ -89,8 +99,25 @@ class RTUClient(ModbusClient):
             except SERIAL_IO_ERRORS as e:
                 self._debug_msg(f'error while closing the serial port: {e!r}')
 
+    def _io_error(self, code: int, msg: str) -> RequestError:
+        """The error of a request after an I/O error: the port is closed, it can't be used anymore."""
+        self.close()
+        self._port_lost = True
+        return RequestError(code, msg)
+
+    def _reopen(self) -> None:
+        """Reopen the port lost by a previous request, with the same settings."""
+        try:
+            self._serial.open()
+        except REOPEN_ERRORS as e:
+            raise RequestError(MB_CONNECT_ERR, f'unable to reopen the serial port: {e}') from None
+        self._port_lost = False
+        self._debug_msg('serial port reopened')
+
     def _write_frame(self, pdu: bytes, address: int) -> None:
         """Send the frame of a PDU after the silence of the bus, the response time starts at its end."""
+        if self._port_lost:
+            self._reopen()
         if not self.is_open:
             raise RequestError(MB_SOCK_CLOSE_ERR, 'serial port closed')
         self._request.build(pdu, address)
@@ -104,7 +131,7 @@ class RTUClient(ModbusClient):
             self._serial.write(self._request.raw)
             self._serial.flush()
         except SERIAL_IO_ERRORS as e:
-            raise RequestError(MB_SEND_ERR, f'serial write error: {e}') from None
+            raise self._io_error(MB_SEND_ERR, f'serial write error: {e}') from None
         self._deadline = time.monotonic() + self.timeout
         self._bus_free_at = time.monotonic() + self._interframe_delay
         self._on_tx_rx(frame=self._request.raw, is_tx=True)
@@ -130,7 +157,7 @@ class RTUClient(ModbusClient):
         try:
             frame = read_rtu_frame(self._serial, remaining, self._end_of_frame)
         except SERIAL_IO_ERRORS as e:
-            raise RequestError(MB_RECV_ERR, f'serial read error: {e}') from None
+            raise self._io_error(MB_RECV_ERR, f'serial read error: {e}') from None
         self._bus_free_at = time.monotonic() + self._interframe_delay
         return frame
 
