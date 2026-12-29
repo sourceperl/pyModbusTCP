@@ -330,7 +330,7 @@ class Scanner:
 # --- command line ---
 
 # the mbtcp-client command of each probe function
-CLIENT_COMMANDS = {1: 'read-coils', 2: 'read-inputs', 3: 'read-holding', 4: 'read-input-regs'}
+CLIENT_COMMANDS = {1: 'read-coils', 2: 'read-discrete', 3: 'read-holding', 4: 'read-input'}
 
 
 def serial_options(args: argparse.Namespace, fmt: SerialFormat) -> str:

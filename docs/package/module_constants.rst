@@ -102,7 +102,7 @@ Read device identification codes
 
 The Read Device ID code of the read device identification (0x2B/0x0E): the ``read_code`` argument of
 :meth:`ModbusClient.read_device_identification() <pyModbusTCP.client.ModbusClient.read_device_identification>`
-(``mbtcp-client device-id -c``), answered by the server from its
+(``mbtcp-client read-device-id -c``), answered by the server from its
 :class:`~pyModbusTCP.server.DeviceIdentification`. ``READ_DEVICE_ID_CODES`` is the tuple of the 4 codes.
 
 .. list-table::

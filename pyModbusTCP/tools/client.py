@@ -9,19 +9,31 @@ slave on a serial line instead (see MODBUS/RTU below).
 
 USAGE
 -----
-$ mbtcp-client -H 192.168.1.10 read-holding 0 -n 4         # 4 holding registers from address 0
-$ mbtcp-client -H 192.168.1.10 read-holding 0 -i 1.0       # read again every second (Ctrl-C to stop)
+$ mbtcp-client -H 192.168.1.10 read-holding 0 -n 4                        # 4 holding registers from address 0
+$ mbtcp-client -H 192.168.1.10 read-holding 0 -i 1.0                      # every second (Ctrl-C to stop)
 $ mbtcp-client -H 192.168.1.10 read-coils 100 -n 8
-$ mbtcp-client -H 192.168.1.10 read-holding 0 -n 4 -f plain --hex   # "address value" lines, for a script
-$ mbtcp-client -H 192.168.1.10 read-holding 0 -n 4 -f json          # one JSON object per read
+$ mbtcp-client -H 192.168.1.10 read-holding 0 -n 4 -f plain --hex         # "address value" lines, for a script
+$ mbtcp-client -H 192.168.1.10 read-holding 0 -n 4 -f json                # one JSON object per read
 $ mbtcp-client -H 192.168.1.10 write-register 10 0x1234
 $ mbtcp-client -H 192.168.1.10 write-registers 10 1 2 3
 $ mbtcp-client -H 192.168.1.10 write-coil 5 on
-$ mbtcp-client -H 192.168.1.10 write-read 0 20 22 1 -n 4     # write @0..2, then read @0..3 in one request
-$ mbtcp-client -H 192.168.1.10 read-holding 0 -n 2 -T float32         # 2 float32 values: registers @0..3
-$ mbtcp-client -H 192.168.1.10 write-registers 0 3.14 -T float32 -B CDAB   # a float32, word swapped
-$ mbtcp-client -H 192.168.1.10 device-id
-$ mbtcp-client --serial /dev/ttyUSB0 -b 19200 --parity E -u 5 read-holding 0 -n 4   # Modbus/RTU slave 5
+$ mbtcp-client -H 192.168.1.10 write-read 0 20 22 1 -n 4                  # write @0..2, then read @0..3
+$ mbtcp-client -H 192.168.1.10 read-holding 0 -n 2 -T float32             # 2 float32 values: registers @0..3
+$ mbtcp-client -H 192.168.1.10 write-registers 0 3.14 -T float32 -B CDAB  # a float32, word swapped
+$ mbtcp-client -H 192.168.1.10 read-device-id
+$ mbtcp-client --serial /dev/ttyUSB0 -b 19200 --parity E -u 5 read-holding 0 -n 4  # Modbus/RTU slave 5
+
+COMMANDS AND FUNCTION CODES
+---------------------------
+fc and the function code (decimal, like in many device manuals) is the short name of a command, fc3 or fc03:
+
+    fc1   0x01  read-coils       coils                   fc6   0x06  write-register   one holding register
+    fc2   0x02  read-discrete    discrete inputs         fc15  0x0F  write-coils      several coils
+    fc3   0x03  read-holding     holding registers       fc16  0x10  write-registers  several holding registers
+    fc4   0x04  read-input       input registers         fc23  0x17  write-read       write, then read registers
+    fc5   0x05  write-coil       one coil                fc43  0x2B  read-device-id   device identification
+
+$ mbtcp-client -H 192.168.1.10 fc3 0 -n 4  # like read-holding 0 -n 4
 
 MODBUS/RTU (--serial)
 ---------------------
@@ -37,9 +49,9 @@ Values accept the decimal, hexadecimal (0x...), octal (0o...) and binary (0b...)
 
 VALUES ON SEVERAL REGISTERS (-T/--type, -B/--byte-order)
 --------------------------------------------------------
-read-holding, read-input-regs, write-registers and write-read read and write typed values: uint16, int16 (1
-register), uint32, int32, float32 (2 registers), uint64, int64, float64 (4 registers). -n then counts the values,
-not the registers.
+read-holding, read-input, write-registers and write-read read and write typed values: uint16, int16 (1 register),
+uint32, int32, float32 (2 registers), uint64, int64, float64 (4 registers). -n then counts the values, not the
+registers.
 
 The Modbus specification only defines 16 bits registers (big endian): each device chooses how it stores a value
 on several registers. -B/--byte-order uses the notation of most Modbus software, A being the most significant byte:
@@ -63,9 +75,9 @@ table  for a human: a header (server, request, response time) and a table. Each 
        values that changed since the previous read are highlighted.
 plain  one line per item, "address value" (--hex and --signed choose the notation of the registers). With
        -T, the address is the one of the first register of the value, --hex gives the bits of the value.
-csv    "timestamp,address,value" lines, with a header line. A device-id text that a spreadsheet would read as a
-       formula (it starts with =, +, - or @) gets a leading "'".
-json   one JSON object per read (JSON Lines with -i).
+csv    "timestamp,address,value" lines, with a header line. A text of read-device-id that a spreadsheet
+       would read as a formula (it starts with =, +, - or @) gets a leading "'".
+json   one JSON object per read (JSON Lines with -i), with the full name of the command and its function code.
 auto   (default) table when the output is a terminal, plain otherwise (a pipe, a file): scripts get a stable output.
 
 Colors are off with --no-color, the NO_COLOR environment variable, or when the output is not a terminal.
@@ -88,19 +100,29 @@ import sys
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import TextIO
+from typing import NoReturn, TextIO
 
 from ..client import ModbusClient
 from ..codec import ByteOrder, Codec, DataType
 from ..constants import (
+    ENCAPSULATED_INTERFACE_TRANSPORT,
     MAX_READ_BITS,
     MAX_READ_REGS,
     MAX_WRITE_BITS,
     MAX_WRITE_READ_REGS,
     MAX_WRITE_REGS,
     MODBUS_PORT,
+    READ_COILS,
     READ_DEVICE_ID_BASIC,
     READ_DEVICE_ID_CODES,
+    READ_DISCRETE_INPUTS,
+    READ_HOLDING_REGISTERS,
+    READ_INPUT_REGISTERS,
+    WRITE_MULTIPLE_COILS,
+    WRITE_MULTIPLE_REGISTERS,
+    WRITE_READ_MULTIPLE_REGISTERS,
+    WRITE_SINGLE_COIL,
+    WRITE_SINGLE_REGISTER,
 )
 from ._common import (
     MAX_SLAVE_ADDRESS,
@@ -147,12 +169,26 @@ DEVICE_ID_OBJECTS = {
     0x06: 'UserApplicationName',
 }
 
+# the function code of each command, also its short name (fc3)
+FUNCTION_CODES = {
+    'read-coils': READ_COILS,
+    'read-discrete': READ_DISCRETE_INPUTS,
+    'read-holding': READ_HOLDING_REGISTERS,
+    'read-input': READ_INPUT_REGISTERS,
+    'write-coil': WRITE_SINGLE_COIL,
+    'write-register': WRITE_SINGLE_REGISTER,
+    'write-coils': WRITE_MULTIPLE_COILS,
+    'write-registers': WRITE_MULTIPLE_REGISTERS,
+    'write-read': WRITE_READ_MULTIPLE_REGISTERS,
+    'read-device-id': ENCAPSULATED_INTERFACE_TRANSPORT,
+}
+
 # what a read command returns, for the header of the table
 _READ_KINDS = {
     'read-coils': 'coil',
-    'read-inputs': 'discrete input',
+    'read-discrete': 'discrete input',
     'read-holding': 'holding register',
-    'read-input-regs': 'input register',
+    'read-input': 'input register',
     'write-read': 'holding register',
 }
 
@@ -215,11 +251,39 @@ def check_transport_args(parser: argparse.ArgumentParser, args: argparse.Namespa
     args.stopbits = 1.0 if args.stopbits is None else args.stopbits
 
 
+class ClientParser(argparse.ArgumentParser):
+    """The parser of mbtcp-client: an unknown command gets a short error, not the list of every name."""
+
+    def error(self, message: str) -> NoReturn:
+        if message.startswith('argument COMMAND: '):
+            message = message.split(' (choose from ')[0] + ' (a command name, or fc and a function code like fc3: ' \
+                                                           'see mbtcp-client --help)'
+        super().error(message)
+
+
+def add_command(sub: 'argparse._SubParsersAction[argparse.ArgumentParser]', name: str, txt: str, *,
+                parents: Sequence[argparse.ArgumentParser] = (), details: str = '',
+                epilog: str | None = None) -> argparse.ArgumentParser:
+    """Add the parser of a command, also available as its function code: fc3 or fc03 for read-holding."""
+    code = FUNCTION_CODES[name]
+    hex_code = '0x2B/0x0E' if code == ENCAPSULATED_INTERFACE_TRANSPORT else f'0x{code:02X}'
+    description = f'{txt} (function {code}, {hex_code}), short name: fc{code}'
+    p = sub.add_parser(name, help=f'fc{code} ({hex_code}): {txt}', parents=parents, epilog=epilog,
+                       description=f'{description}\n\n{details}' if details else description,
+                       formatter_class=argparse.RawDescriptionHelpFormatter)
+    # args.command is always the full name (the default of the parser of a command wins over the name typed)
+    p.set_defaults(command=name)
+    # not aliases= of add_parser(): the help would show them all next to the name
+    for short_name in (f'fc{code}', f'fc{code:02d}'):
+        sub.choices[short_name] = p
+    return p
+
+
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog='mbtcp-client',
-                                     description='Modbus/TCP (or Modbus/RTU with --serial) client for the command line',
-                                     epilog='Exit status: 0 success, 1 request failed, 2 invalid parameter, '
-                                            '130 interrupted (Ctrl-C).')
+    parser = ClientParser(prog='mbtcp-client',
+                          description='Modbus/TCP (or Modbus/RTU with --serial) client for the command line',
+                          epilog='Exit status: 0 success, 1 request failed, 2 invalid parameter, '
+                                 '130 interrupted (Ctrl-C).')
     # (-H, -p: None when not given, refused with --serial, see check_transport_args())
     parser.add_argument('-H', '--host', default=None, help='server host (default: localhost)')
     parser.add_argument('-p', '--port', type=tcp_port, default=None,
@@ -233,7 +297,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument('-d', '--debug', action='store_true', help='debug mode (dump every frame)')
     add_version_arg(parser)
     add_serial_args(parser)
-    sub = parser.add_subparsers(dest='command', required=True, metavar='COMMAND')
+    sub = parser.add_subparsers(dest='command', required=True, metavar='COMMAND', parser_class=argparse.ArgumentParser,
+                                help='name of the command, or its function code: fc3 (or fc03) is '
+                                     'read-holding')
 
     # options of the commands that print a result
     output = argparse.ArgumentParser(add_help=False)
@@ -252,13 +318,13 @@ def build_parser() -> argparse.ArgumentParser:
                             'ABCD big endian (default), CDAB word swap, BADC byte swap, DCBA little endian')
 
     # read requests
-    reads = (('read-coils', 'read coils (function 0x01)', MAX_READ_BITS),
-             ('read-inputs', 'read discrete inputs (function 0x02)', MAX_READ_BITS),
-             ('read-holding', 'read holding registers (function 0x03)', MAX_READ_REGS),
-             ('read-input-regs', 'read input registers (function 0x04)', MAX_READ_REGS))
+    reads = (('read-coils', 'read coils', MAX_READ_BITS),
+             ('read-discrete', 'read discrete inputs', MAX_READ_BITS),
+             ('read-holding', 'read holding registers', MAX_READ_REGS),
+             ('read-input', 'read input registers', MAX_READ_REGS))
     for name, help_txt, max_nb in reads:
-        registers = 'coils' not in name and 'inputs' not in name
-        p = sub.add_parser(name, help=help_txt, description=help_txt, parents=[output] + ([typed] if registers else []))
+        registers = name in ('read-holding', 'read-input')
+        p = add_command(sub, name, help_txt, parents=[output] + ([typed] if registers else []))
         p.add_argument('address', type=int_value, help='first address (0 to 65535)')
         p.add_argument('-n', '--number', type=int_value, default=1,
                        help=f'number of items (1 to {max_nb})' + (', or of values with -T' if registers else ''))
@@ -272,20 +338,16 @@ def build_parser() -> argparse.ArgumentParser:
                        help='repeat the read every INTERVAL s, until Ctrl-C')
 
     # write requests
-    txt = 'write a single coil (function 0x05)'
-    p = sub.add_parser('write-coil', help=txt, description=txt)
+    p = add_command(sub, 'write-coil', 'write one coil')
     p.add_argument('address', type=int_value, help='coil address (0 to 65535)')
     p.add_argument('value', type=bool_value, help=_COIL_WORDS_TXT)
-    txt = 'write multiple coils (function 0x0F)'
-    p = sub.add_parser('write-coils', help=txt, description=txt)
-    p.add_argument('address', type=int_value, help='first coil address (0 to 65535)')
-    p.add_argument('values', type=bool_value, nargs='+', help=f'{_COIL_WORDS_TXT} (1 to {MAX_WRITE_BITS} values)')
-    txt = 'write a single holding register (function 0x06)'
-    p = sub.add_parser('write-register', help=txt, description=txt)
+    p = add_command(sub, 'write-register', 'write one holding register')
     p.add_argument('address', type=int_value, help='register address (0 to 65535)')
     p.add_argument('value', type=int_value, help='value (0 to 65535, or -32768 to -1 for a signed value)')
-    txt = 'write multiple holding registers (function 0x10)'
-    p = sub.add_parser('write-registers', help=txt, description=txt, parents=[typed])
+    p = add_command(sub, 'write-coils', 'write several coils')
+    p.add_argument('address', type=int_value, help='first coil address (0 to 65535)')
+    p.add_argument('values', type=bool_value, nargs='+', help=f'{_COIL_WORDS_TXT} (1 to {MAX_WRITE_BITS} values)')
+    p = add_command(sub, 'write-registers', 'write several registers', parents=[typed])
     p.add_argument('address', type=int_value, help='first register address (0 to 65535)')
     p.add_argument('values', nargs='+',
                    help=f'values (0 to 65535, or -32768 to -1 for a signed value, 1 to {MAX_WRITE_REGS} registers), '
@@ -293,19 +355,16 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(command_parser=p)
 
     # write then read in one request
-    txt = 'write then read holding registers in one request (function 0x17)'
-    p = sub.add_parser('write-read', help=txt, parents=[output, typed],
-                       formatter_class=argparse.RawDescriptionHelpFormatter,
-                       description=txt + '\n\nThe server writes the values, then reads the registers, in this order '
-                                         'and in one request: the\nregisters read include the values just written (and '
-                                         'what the server did with them).',
-                       epilog='examples:\n'
-                              '  write-read 0 20 22 1          write @0..2, read @0..2 back\n'
-                              '  write-read 0 20 22 1 -n 4     write @0..2, read @0..3\n'
-                              '  write-read 10 7 -r 100 -n 2   write @10, read @100..101\n'
-                              '  write-read 0 1.5 -T float32   write the float32 1.5 @0..1, read it back\n'
-                              '\nIn the table, the "Written" column gives the value written at each address, and '
-                              '"!" marks\na register whose value read differs from the value written.')
+    p = add_command(sub, 'write-read', 'write, then read registers', parents=[output, typed],
+                    details='The server writes the values, then reads the registers, in this order and in one request: '
+                            'the\nregisters read include the values just written (and what the server did with them).',
+                    epilog='examples:\n'
+                           '  fc23 0 20 22 1          write @0..2, read @0..2 back\n'
+                           '  fc23 0 20 22 1 -n 4     write @0..2, read @0..3\n'
+                           '  fc23 10 7 -r 100 -n 2   write @10, read @100..101\n'
+                           '  fc23 0 1.5 -T float32   write the float32 1.5 @0..1, read it back\n'
+                           '\nIn the table, the "Written" column gives the value written at each address, and '
+                           '"!" marks\na register whose value read differs from the value written.')
     p.add_argument('address', type=int_value, help='first register address of the write (0 to 65535)')
     p.add_argument('values', nargs='+',
                    help='values to write (0 to 65535, or -32768 to -1 for a signed value, '
@@ -323,8 +382,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(command_parser=p)
 
     # device identification
-    txt = 'read device identification (function 0x2B/0x0E)'
-    p = sub.add_parser('device-id', help=txt, description=txt, parents=[output])
+    p = add_command(sub, 'read-device-id', 'read the device objects', parents=[output])
     p.add_argument('-c', '--code', type=int_value, choices=READ_DEVICE_ID_CODES, default=READ_DEVICE_ID_BASIC,
                    help='1 basic, 2 regular, 3 extended (stream access), 4 one object (default: 1)')
     p.add_argument('-o', '--object-id', type=int_value, default=0, help='first (or only) object id (default: 0)')
@@ -550,9 +608,13 @@ class Output:
         host = f'[{self.args.host}]' if ':' in self.args.host else self.args.host
         return f'{host}:{self.args.port}{self.sep}unit {self.args.unit_id}'
 
-    def header(self, title: str, detail: str, duration: float | None) -> list[str]:
+    def command_txt(self) -> str:
+        """The command and its function code: "read-holding (FC 03)"."""
+        return f'{self.args.command} (FC {FUNCTION_CODES[self.args.command]:02d})'
+
+    def header(self, detail: str, duration: float | None) -> list[str]:
         s = self.style
-        parts = [s.bold(s.cyan(title)), self.server_txt()]
+        parts = [s.bold(s.cyan(self.command_txt())), self.server_txt()]
         if detail:
             parts.append(detail)
         if duration is not None:
@@ -587,7 +649,7 @@ class Output:
     def json_read(self, res: ReadResult) -> dict[str, object]:
         """The json object of a read (with the values written, for write-read)."""
         obj: dict[str, object] = {'timestamp': iso_time(res.timestamp), 'command': self.args.command,
-                                  'address': res.address}
+                                  'function': FUNCTION_CODES[self.args.command], 'address': res.address}
         if self.codec is not None:
             obj.update(type=self.codec.data_type.value, byte_order=self.codec.byte_order.value)
         obj['values'] = [json_value(v, self.args) for v in res.values]
@@ -607,7 +669,7 @@ class Output:
         return when is not None and time.monotonic() - when < HIGHLIGHT_TIME
 
     def written_values(self) -> dict[int, tuple[tuple[int, ...], str]]:
-        """write-read: address of a value -> (its registers, its text in the table); empty for the other commands."""
+        """The values written by write-read (else empty): address -> (registers, text)."""
         if self.args.command != 'write-read':
             return {}
         if self.codec is None:
@@ -765,9 +827,9 @@ class Output:
             obj = self.json_read(res)
             self.write(json.dumps(obj) + '\n')
         else:
-            lines = self.header(self.args.command, self.result_detail(res), res.duration)
+            lines = self.header(self.result_detail(res), res.duration)
             lines.append('')
-            is_bits = self.args.command in ('read-coils', 'read-inputs')
+            is_bits = self.args.command in ('read-coils', 'read-discrete')
             lines += self.bit_table(res) if is_bits else self.register_table(res)
             self.render_screen(lines)
         self.previous = keys
@@ -780,7 +842,7 @@ class Output:
             print(f'error: {msg}', file=sys.stderr)
             return
         s = self.style
-        lines = self.header(self.args.command, self.read_detail(self.args.address, self.args.number), None)
+        lines = self.header(self.read_detail(self.args.address, self.args.number), None)
         lines += ['', '  ' + s.red('error: ') + msg]
         if self.last_result is not None:
             when = datetime.datetime.fromtimestamp(self.last_result.timestamp).strftime('%H:%M:%S')
@@ -788,7 +850,7 @@ class Output:
             lines.append('')
             res = self.last_result
             saved, self.changed_at = self.changed_at, {}  # nothing to highlight in stale values
-            is_bits = self.args.command in ('read-coils', 'read-inputs')
+            is_bits = self.args.command in ('read-coils', 'read-discrete')
             lines += [s.dim(line) for line in (self.bit_table(res) if is_bits else self.register_table(res))]
             self.changed_at = saved
         self.render_screen(lines)
@@ -801,7 +863,7 @@ class Output:
         kind = 'coil' if 'coil' in self.args.command else 'register'
         plural = 's' if count > 1 else ''
         span = span_txt(self.args.address, count)
-        parts = [s.green(s.bold('OK')) + ' ' + s.bold(self.args.command), self.server_txt(),
+        parts = [s.green(s.bold('OK')) + ' ' + s.bold(self.command_txt()), self.server_txt(),
                  f'{count} {kind}{plural} written @ {span}', f'{duration * 1000:.1f} ms']
         self.write(s.dim(self.sep).join(parts) + '\n')
 
@@ -817,7 +879,8 @@ class Output:
             self.stream.flush()
         elif self.format == 'json':
             # json.dumps escapes the control chars: the decoded text is kept as is
-            obj = {'conformity_level': conformity,
+            obj = {'command': self.args.command, 'function': FUNCTION_CODES[self.args.command],
+                   'conformity_level': conformity,
                    'objects': [{'id': obj_id, 'name': device_object_name(obj_id),
                                 'value': value.decode('ascii', errors='backslashreplace')}
                                for obj_id, value in objects]}
@@ -825,7 +888,7 @@ class Output:
         else:
             s = self.style
             plural = 's' if len(objects) > 1 else ''
-            lines = self.header('device-id', f'{len(objects)} object{plural}{self.sep}'
+            lines = self.header(f'{len(objects)} object{plural}{self.sep}'
                                 f'conformity 0x{conformity:02X}', duration)
             rows = [(f'0x{obj_id:02X}', device_object_name(obj_id), safe_text(value)) for obj_id, value in objects]
             heads = ('Id', 'Object', 'Value')
@@ -852,9 +915,9 @@ def iso_time(timestamp: float) -> str:
 def do_read(client: ModbusClient, args: argparse.Namespace, out: Output) -> bool:
     read_funcs: dict[str, Callable[[int, int], Sequence[object] | None]] = {
         'read-coils': client.read_coils,
-        'read-inputs': client.read_discrete_inputs,
+        'read-discrete': client.read_discrete_inputs,
         'read-holding': client.read_holding_registers,
-        'read-input-regs': client.read_input_registers,
+        'read-input': client.read_input_registers,
     }
     codec = codec_of(args)
     step = 1 if codec is None else codec.words
@@ -941,6 +1004,8 @@ def run_command(client: ModbusClient, args: argparse.Namespace, out: Output | No
     """Run the command of args, return True on success (read commands with an interval loop until Ctrl-C)."""
     if out is None:
         out = Output(args)
+    if args.command == 'read-device-id':
+        return do_device_id(client, args, out)
     if args.command.startswith('read-'):
         while True:
             ok = do_read(client, args, out)
@@ -951,9 +1016,7 @@ def run_command(client: ModbusClient, args: argparse.Namespace, out: Output | No
             time.sleep(args.interval)
     if args.command == 'write-read':
         return do_write_read(client, args, out)
-    if args.command.startswith('write-'):
-        return do_write(client, args, out)
-    return do_device_id(client, args, out)
+    return do_write(client, args, out)
 
 
 def check_args(args: argparse.Namespace) -> None:

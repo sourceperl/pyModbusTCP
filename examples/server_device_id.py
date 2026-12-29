@@ -17,10 +17,10 @@ Every client can read these objects: never publish anything sensitive.
 
 Run the server, then read its identification with the client of pyModbusTCP:
 $ ./server_device_id.py --port 5020
-$ python -m pyModbusTCP.tools client -p 5020 device-id            # basic
-$ python -m pyModbusTCP.tools client -p 5020 device-id -c 2       # regular
-$ python -m pyModbusTCP.tools client -p 5020 device-id -c 3       # extended
-$ python -m pyModbusTCP.tools client -p 5020 device-id -c 4 -o 0x81
+$ python -m pyModbusTCP.tools client -p 5020 read-device-id       # basic
+$ python -m pyModbusTCP.tools client -p 5020 read-device-id -c 2  # regular
+$ python -m pyModbusTCP.tools client -p 5020 read-device-id -c 3  # extended
+$ python -m pyModbusTCP.tools client -p 5020 read-device-id -c 4 -o 0x81
 
 Port 502 (the default Modbus/TCP port) is a privileged port on Unix systems.
 Never run this script as root (or with sudo) to listen on it: give the

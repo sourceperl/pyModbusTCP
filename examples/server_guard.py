@@ -54,12 +54,12 @@ $ ./server_guard.py -6 --host 2001:db8:1::10 --port 5020        # IPv6 only
 $ ./server_guard.py -6 --host :: --dual-stack --port 5020       # every IPv4 and IPv6 interface
 
 Try it from this host (localhost: an engineering client here):
-$ mbtcp-client -p 5020 read-holding 100 -n 2         # measurements: read always allowed
-$ mbtcp-client -p 5020 write-register 100 1          # measurement: exception 0x02 -> application only
-$ mbtcp-client -p 5020 write-register 10 42          # set point: allowed
-$ mbtcp-client -p 5020 write-coil 0 1                # maintenance on: allowed from localhost
-$ mbtcp-client -p 5020 write-register 10 43          # set point in maintenance: 0x06
-$ mbtcp-client -p 5020 write-coil 0 0                # maintenance off
+$ mbtcp-client -p 5020 read-holding 100 -n 2  # measurements: read always allowed
+$ mbtcp-client -p 5020 write-register 100 1   # measurement: exception 0x02 -> application only
+$ mbtcp-client -p 5020 write-register 10 42   # set point: allowed
+$ mbtcp-client -p 5020 write-coil 0 1         # maintenance on: allowed from localhost
+$ mbtcp-client -p 5020 write-register 10 43   # set point in maintenance: 0x06
+$ mbtcp-client -p 5020 write-coil 0 0         # maintenance off
 A client of another host, out of the engineering networks, gets 0x02 for any write.
 """
 

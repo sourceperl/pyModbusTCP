@@ -28,7 +28,7 @@ network interface to accept remote clients (or 0.0.0.0 for all IPv4 interfaces,
 only if every network of the host is trusted).
 $ ./server_multi_unit.py --port 5020
 Then read the voltage with mbtcp-client:
-$ mbtcp-client -p 5020 -u 1 read-input-regs 0 -n 6
+$ mbtcp-client -p 5020 -u 1 read-input 0 -n 6
 """
 
 import argparse

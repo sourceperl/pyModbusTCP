@@ -21,7 +21,7 @@ from unittest import mock
 import pytest
 
 from pyModbusTCP.client import ModbusClient
-from pyModbusTCP.constants import VERSION
+from pyModbusTCP.constants import SUPPORTED_FUNCTION_CODES, VERSION
 from pyModbusTCP.server import DeviceIdentification, MemoryStore, ModbusServer, Space
 from pyModbusTCP.server._common import flush_log_throttles
 from pyModbusTCP.tools import _entry
@@ -83,10 +83,10 @@ def test_client_write_read(server: tuple[ModbusServer, int], capsys: pytest.Capt
     assert out.splitlines() == ['10 1', '11 4660', '12 65535']
     assert srv.store.app.holding_registers.read(10, 3) == [1, 0x1234, 0xFFFF]
     # another read range, signed values
-    assert run_client(capsys, base + ['write-read', '10', '5', '-r', '11', '-n', '3', '--signed'])[1].splitlines() == \
+    assert run_client(capsys, base + ['fc23', '10', '5', '-r', '11', '-n', '3', '--signed'])[1].splitlines() == \
         ['11 4660', '12 -1', '13 0']
     # json: the values read, and the values written
-    obj = json.loads(run_client(capsys, base + ['write-read', '20', '0x41', '-f', 'json', '--hex'])[1])
+    obj = json.loads(run_client(capsys, base + ['fc23', '20', '0x41', '-f', 'json', '--hex'])[1])
     assert obj['command'] == 'write-read' and obj['address'] == 20 and obj['values'] == ['0x0041']
     assert obj['written'] == {'address': 20, 'values': ['0x0041']}
     # table: the header gives both ranges, the "Written" column the values written
@@ -104,7 +104,7 @@ def test_client_write_read(server: tuple[ModbusServer, int], capsys: pytest.Capt
     out = run_client(capsys, base + ['write-read', '30', '1', '-f', 'table'])[1]
     assert [line[0] for line in out.splitlines() if '0x001E' in line] == ['!']
     assert '1 register read with another value than the one written' in out
-    # errors: modbus exception (status 1), invalid parameters (status 2, with the usage of write-read)
+    # errors: modbus exception (status 1), invalid parameters (status 2, with the usage of the command)
     srv.read_only = True
     status, _, err = run_client(capsys, base + ['write-read', '0', '1'])
     assert status == 1 and 'exception 0x01' in err
@@ -121,7 +121,7 @@ def test_client_typed_values(server: tuple[ModbusServer, int], capsys: pytest.Ca
     srv, port = server
     base = ['-H', '127.0.0.1', '-p', str(port)]
     regs = srv.store.app.holding_registers
-    assert run_client(capsys, base + ['write-registers', '10', '3.14', '-2.5', '-T', 'float32', '-B', 'CDAB'])[0] == 0
+    assert run_client(capsys, base + ['fc16', '10', '3.14', '-2.5', '-T', 'float32', '-B', 'CDAB'])[0] == 0
     assert regs.read(10, 4) == [0xF5C3, 0x4048, 0x0000, 0xC020]
     # -n counts the values; plain: the address of the first register of each value
     cmd = ['read-holding', '10', '-n', '2', '-T', 'float32', '-B', 'CDAB']
@@ -139,14 +139,14 @@ def test_client_typed_values(server: tuple[ModbusServer, int], capsys: pytest.Ca
     assert run_client(capsys, base + ['read-holding', '11', '-B', 'BADC', '--hex'])[1] == '11 0x4840\n'
     # 64 bits, a negative value after "--" (it looks like an option)
     assert run_client(capsys, base + ['write-registers', '20', '-T', 'float64', '--', '-1e-3'])[0] == 0
-    assert run_client(capsys, base + ['read-input-regs', '20', '-T', 'float64'])[0] == 0  # input registers: empty
+    assert run_client(capsys, base + ['read-input', '20', '-T', 'float64'])[0] == 0  # input registers: empty
     assert run_client(capsys, base + ['read-holding', '20', '-T', 'float64'])[1] == '20 -0.001\n'
     # write-read: the values written and read back, NaN in json
-    obj = json.loads(run_client(capsys, base + ['write-read', '30', 'nan', '1', '-T', 'float32', '-n', '3',
+    obj = json.loads(run_client(capsys, base + ['fc23', '30', 'nan', '1', '-T', 'float32', '-n', '3',
                                                 '-f', 'json'])[1])
     assert obj['address'] == 30 and obj['values'] == ['nan', 1.0, 0.0]
     assert obj['written'] == {'address': 30, 'values': ['nan', 1.0]}
-    out = run_client(capsys, base + ['write-read', '30', '7', '-T', 'int32', '-B', 'DCBA', '-f', 'table'])[1]
+    out = run_client(capsys, base + ['fc23', '30', '7', '-T', 'int32', '-B', 'DCBA', '-f', 'table'])[1]
     assert '1 written @ 30..31' in out and '1 int32 DCBA @ 30..31 read' in out
     assert regs.read(30, 2) == [0x0700, 0x0000]  # 00 00 00 07 in the DCBA order
     # invalid parameters: exit status 2, with the usage of the command
@@ -154,7 +154,8 @@ def test_client_typed_values(server: tuple[ModbusServer, int], capsys: pytest.Ca
                         (['read-holding', '0', '-T', 'int32', '--signed'], '--signed cannot be used'),
                         (['write-registers', '0', '1.5', '-T', 'int32'], "'1.5' is not an integer"),
                         (['write-registers', '0', '1e39', '-T', 'float32'], 'out of the float32 range'),
-                        (['write-read', '0'] + ['1'] * 31 + ['-T', 'float64'], '124 registers (31 values)'),
+                        (['write-read', '0'] + ['1'] * 31 + ['-T', 'float64'],
+                         '124 registers (31 values)'),
                         (['write-read', '0', '1', '-T', 'float64', '-n', '32'], 'between 1 and 31')):
         status, _, err = run_client(capsys, base + args)
         assert status == 2 and error in err and f'usage: mbtcp-client {args[0]}' in err, args
@@ -177,7 +178,7 @@ def test_client_coils(server: tuple[ModbusServer, int], capsys: pytest.CaptureFi
 
 def test_client_device_id_is_sanitized(server: tuple[ModbusServer, int], capsys: pytest.CaptureFixture[str]) -> None:
     _, port = server
-    status, out, _ = run_client(capsys, ['-H', '127.0.0.1', '-p', str(port), 'device-id'])
+    status, out, _ = run_client(capsys, ['-H', '127.0.0.1', '-p', str(port), 'read-device-id'])
     assert status == 0
     # a control char sent by the server (here an ANSI escape) is never printed as is on the terminal
     assert out.splitlines() == ['0x00 ACME', '0x01 X\\x1b[31m', '0x02 ']
@@ -192,7 +193,7 @@ def test_csv_text(text: str, cell: str) -> None:
 
 
 def test_client_device_id_csv_no_formula(capsys: pytest.CaptureFixture[str]) -> None:
-    """A device-id text is never a formula in the csv output (CWE-1236)."""
+    """A read-device-id text is never a formula in the csv output (CWE-1236)."""
     import csv
     import io
     srv = ModbusServer(host='127.0.0.1', port=0, no_block=True,
@@ -200,7 +201,7 @@ def test_client_device_id_csv_no_formula(capsys: pytest.CaptureFixture[str]) -> 
                                                       product_code=b'@SUM(1)', major_minor_revision=b'1.0'))
     _, port = srv.start()
     try:
-        status, out, _ = run_client(capsys, ['-H', '127.0.0.1', '-p', str(port), 'device-id', '-f', 'csv'])
+        status, out, _ = run_client(capsys, ['-H', '127.0.0.1', '-p', str(port), 'fc43', '-f', 'csv'])
     finally:
         srv.stop()
     assert status == 0
@@ -229,7 +230,7 @@ def test_client_ip_version(server: tuple[ModbusServer, int], capsys: pytest.Capt
     """-4/-6 like ping: the IP version of the connection; refused with an IP address of the other version."""
     _, port = server
     # -4 with a hostname: resolved in IPv4 only, reaches the IPv4 server
-    status, out, _ = run_client(capsys, ['-4', '-H', 'localhost', '-p', str(port), 'read-holding', '0', '-f', 'plain'])
+    status, out, _ = run_client(capsys, ['-4', '-H', 'localhost', '-p', str(port), 'fc03', '0', '-f', 'plain'])
     assert (status, out) == (0, '0 0\n')
     # an IP address of the other version, or both options: a clear message, exit status 2 (no connection)
     for args, message in ((['-4', '-H', '::1'], '-H ::1 is an IPv6 address: remove -4'),
@@ -266,22 +267,43 @@ def test_client_output_formats(server: tuple[ModbusServer, int], capsys: pytest.
     assert run_client(capsys, base + ['read-holding', '10', '-n', '3', '-f', 'plain'])[1] == \
         '10 1\n11 65534\n12 16706\n'
     # csv: a header, then "timestamp,address,value"
-    lines = run_client(capsys, base + ['read-holding', '10', '-n', '3', '-f', 'csv', '--signed'])[1].splitlines()
+    lines = run_client(capsys, base + ['fc03', '10', '-n', '3', '-f', 'csv', '--signed'])[1].splitlines()
     assert lines[0] == 'timestamp,address,value'
     assert [line.split(',', 1)[1] for line in lines[1:]] == ['10,1', '11,-2', '12,16706']
     # json: one object per read
     obj = json.loads(run_client(capsys, base + ['read-holding', '10', '-n', '3', '-f', 'json', '--hex'])[1])
     assert obj['command'] == 'read-holding' and obj['address'] == 10
-    assert obj['values'] == ['0x0001', '0xFFFE', '0x4142']
+    assert obj['values'] == ['0x0001', '0xFFFE', '0x4142'] and obj['function'] == 3
     srv.store.app.coils.write(0, [True, False])
     obj = json.loads(run_client(capsys, base + ['read-coils', '0', '-n', '2', '-f', 'json'])[1])
     assert obj['values'] == [True, False]
-    obj = json.loads(run_client(capsys, base + ['device-id', '-f', 'json'])[1])
+    obj = json.loads(run_client(capsys, base + ['read-device-id', '-f', 'json'])[1])
     assert obj['objects'][0] == {'id': 0, 'name': 'VendorName', 'value': 'ACME'}
+    assert obj['command'] == 'read-device-id' and obj['function'] == 43
     # the escape char sent by the server is escaped by json
-    assert '\x1b' not in run_client(capsys, base + ['device-id', '-f', 'json'])[1]
+    assert '\x1b' not in run_client(capsys, base + ['read-device-id', '-f', 'json'])[1]
     # writes: no output out of a terminal (like before)
     assert run_client(capsys, base + ['write-register', '0', '1']) == (0, '', '')
+
+
+def test_client_function_codes(server: tuple[ModbusServer, int], capsys: pytest.CaptureFixture[str]) -> None:
+    """Every function of the client has a command, its function code is a short name (fc3 or fc03)."""
+    parser = cli_tool.build_parser()
+    help_txt = parser.format_help()
+    assert sorted(cli_tool.FUNCTION_CODES.values()) == sorted(SUPPORTED_FUNCTION_CODES)
+    for name, code in cli_tool.FUNCTION_CODES.items():
+        assert f'{name} ' in help_txt and f' fc{code} (0x{code:02X}' in help_txt
+        values = ['0', '1'] if name.startswith('write-') else [] if code == 43 else ['0']
+        for command in (name, f'fc{code}', f'fc{code:02d}'):
+            assert parser.parse_args([command] + values).command == name
+    # the output gives the full name and the code, whatever the name typed
+    base = ['-H', '127.0.0.1', '-p', str(server[1])]
+    status, out, _ = run_client(capsys, base + ['fc3', '0', '-f', 'table'])
+    assert status == 0 and out.startswith('read-holding (FC 03) ')
+    # an unknown command: a short error
+    for command in ('3', 'fc99', 'read-inputs'):
+        status, _, err = run_client(capsys, base + [command, '0'])
+        assert status == 2 and f"invalid choice: '{command}'" in err and 'like fc3' in err and 'choose from' not in err
 
 
 def test_client_table(server: tuple[ModbusServer, int], capsys: pytest.CaptureFixture[str]) -> None:
@@ -303,7 +325,7 @@ def test_client_table(server: tuple[ModbusServer, int], capsys: pytest.CaptureFi
     assert [line.split()[:3] for line in out.splitlines() if ' 0x00' in line] == \
         [['0', '100', '0x0064'], ['10', '110', '0x006E']]
     # device identification: names of the standard objects, control chars escaped
-    out = run_client(capsys, base + ['device-id', '-f', 'table'])[1]
+    out = run_client(capsys, base + ['read-device-id', '-f', 'table'])[1]
     assert 'VendorName' in out and 'ProductCode' in out and 'X\\x1b[31m' in out
 
 
@@ -312,8 +334,9 @@ def test_client_table_highlights_changes() -> None:
     import argparse
     import io
 
-    args = argparse.Namespace(host='localhost', port=502, unit_id=1, command='read-holding', address=0, number=2,
-                              interval=1.0, debug=False, format='table', no_color=True, hex=False, signed=False)
+    args = argparse.Namespace(host='localhost', port=502, unit_id=1, command='read-holding', address=0,
+                              number=2, interval=1.0, debug=False, format='table', no_color=True, hex=False,
+                              signed=False)
     stream = io.StringIO()
     out = cli_tool.Output(args, stream)
     assert not out.live  # not a terminal: the tables are printed one after the other
@@ -535,9 +558,9 @@ def test_server_invalid_args(args: list[str], error: str, capsys: pytest.Capture
 
 def test_client_unit_id_and_code(capsys: pytest.CaptureFixture[str]) -> None:
     """mbtcp-client: -u is a unit id (0 to 255), -c a read code in any notation, like the other numbers."""
-    for args in (['-u', '256', 'read-coils', '0'], ['-u', '-1', 'read-coils', '0'], ['device-id', '-c', '5']):
+    for args in (['-u', '256', 'read-coils', '0'], ['-u', '-1', 'read-coils', '0'], ['fc43', '-c', '5']):
         assert run_client(capsys, args)[0] == 2, args
-    parsed = cli_tool.build_parser().parse_args(['-u', '0x10', 'device-id', '-c', '0x2'])
+    parsed = cli_tool.build_parser().parse_args(['-u', '0x10', 'read-device-id', '-c', '0x2'])
     assert (parsed.unit_id, parsed.code) == (16, 2)
 
 
@@ -2763,8 +2786,8 @@ class WritingSlave(SlavesSerial):
 @pytest.mark.parametrize('command', [['write-coil', '3', 'on'], ['write-register', '3', '255']])
 def test_client_serial_single_writes(echo: bool, late: bool, extra: list[str], command: list[str],
                                      capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
-    """mbtcp-client --serial write-coil / write-register: their response is a copy of the request, it was always
-    skipped as a local echo of the adapter (a timeout without an echo adapter)."""
+    """mbtcp-client --serial write-coil / write-register: their response is a copy of the request,
+    it was always skipped as a local echo of the adapter (a timeout without an echo adapter)."""
     pytest.importorskip('serial')
     from pyModbusTCP.tools import _rtu_client
     port = WritingSlave(echo=echo, late=late)

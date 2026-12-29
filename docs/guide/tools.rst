@@ -69,6 +69,8 @@ Examples
 
     # read 4 holding registers from address 0, write some values
     mbtcp-client -p 5020 read-holding 0 -n 4
+    # the same with the function code
+    mbtcp-client -p 5020 fc3 0 -n 4
     mbtcp-client -p 5020 write-registers 0 100 200 0x1234
     # write 3 registers from address 0, then read 4 registers from address 0, in one request (function 0x17)
     mbtcp-client -p 5020 write-read 0 20 22 1 -n 4
@@ -79,7 +81,7 @@ Examples
     mbtcp-client -p 5020 read-holding 20 -n 2 -T float32 -B CDAB
 
     # read a device every second, show the frames
-    mbtcp-client -H 192.168.1.10 -d read-input-regs 0 -n 2 -i 1
+    mbtcp-client -H 192.168.1.10 -d read-input 0 -n 2 -i 1
 
     # the same requests to the Modbus/RTU slave 5 of /dev/ttyUSB0, at 19200 baud 8E1 (no gateway)
     mbtcp-client --serial /dev/ttyUSB0 -b 19200 --parity E -u 5 read-holding 0 -n 4
@@ -182,7 +184,7 @@ Modbus/RTU with mbtcp-client --serial
 -------------------------------------
 
 With ``--serial DEVICE``, ``mbtcp-client`` is a Modbus/RTU master: it sends its requests to a slave of the serial
-line, without a gateway, and every command works the same way (reads, writes, ``write-read``, ``device-id``, typed
+line, without a gateway, and every command works the same way (reads, writes, device identification, typed
 values, the output formats, ``-i``). ``-u`` is then the address of the slave (1 to 247), ``-t`` its response time from
 the end of the request. The serial format is set by ``-b``/``--baudrate`` (default 9600), ``--parity`` (N) and
 ``--stopbits`` (1), with 8 data bits; ``-e`` is the silence that ends a frame (default: 3.5 chars of the baud rate, at
@@ -191,9 +193,10 @@ least 0.020 s), and the RS-485 options are the ones of the gateways.
 A frame of another slave, or that is not the response of the request (a late response, another master on the line), is
 ignored until the timeout; a frame with a bad CRC fails the request ("bad CRC on receive frame"). An adapter that
 returns each frame sent (the local echo of some RS-485 adapters) needs ``--echo``: the echo is then skipped before the
-response. Without ``--echo`` (the default), there is no echo: it is never detected, since the response of ``write-coil``
-and ``write-register`` is a copy of the request. ``-H``, ``-p``, ``-4`` and ``-6`` are refused with ``--serial``, the
-serial options without it. A broadcast (address 0) is not available: use ``mbtcp-tcp2rtu --allow-broadcast``.
+response. Without ``--echo`` (the default), there is no echo: it is never detected, since the response of
+``write-coil`` and ``write-register`` is a copy of the request. ``-H``, ``-p``, ``-4`` and ``-6`` are refused with
+``--serial``, the serial options without it. A broadcast (address 0) is not available: use ``mbtcp-tcp2rtu
+--allow-broadcast``.
 
 Find the settings of a slave with mbtcp-rtu-scan
 ------------------------------------------------
@@ -281,6 +284,61 @@ until the port is free.
 On Linux and macOS, this is a lock (``flock``) on the device: it doesn't stop a program that never takes this lock. On
 Windows, the system refuses any second program.
 
+Commands of mbtcp-client and function codes
+-------------------------------------------
+
+``fc`` and the function code is the short name of a command, in decimal like in many device manuals:
+``mbtcp-client fc3 0 -n 4`` (or ``fc03``) is ``mbtcp-client read-holding 0 -n 4``.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 20 12 38 30
+
+   * - Function code
+     - Short name
+     - Command
+     - Python method
+   * - 1 (0x01)
+     - ``fc1``
+     - ``read-coils``
+     - :meth:`~pyModbusTCP.client.ModbusClient.read_coils`
+   * - 2 (0x02)
+     - ``fc2``
+     - ``read-discrete``
+     - :meth:`~pyModbusTCP.client.ModbusClient.read_discrete_inputs`
+   * - 3 (0x03)
+     - ``fc3``
+     - ``read-holding``
+     - :meth:`~pyModbusTCP.client.ModbusClient.read_holding_registers`
+   * - 4 (0x04)
+     - ``fc4``
+     - ``read-input``
+     - :meth:`~pyModbusTCP.client.ModbusClient.read_input_registers`
+   * - 5 (0x05)
+     - ``fc5``
+     - ``write-coil``
+     - :meth:`~pyModbusTCP.client.ModbusClient.write_single_coil`
+   * - 6 (0x06)
+     - ``fc6``
+     - ``write-register``
+     - :meth:`~pyModbusTCP.client.ModbusClient.write_single_register`
+   * - 15 (0x0F)
+     - ``fc15``
+     - ``write-coils``
+     - :meth:`~pyModbusTCP.client.ModbusClient.write_multiple_coils`
+   * - 16 (0x10)
+     - ``fc16``
+     - ``write-registers``
+     - :meth:`~pyModbusTCP.client.ModbusClient.write_multiple_registers`
+   * - 23 (0x17)
+     - ``fc23``
+     - ``write-read``
+     - :meth:`~pyModbusTCP.client.ModbusClient.write_read_multiple_registers`
+   * - 43 (0x2B/0x0E)
+     - ``fc43``
+     - ``read-device-id``
+     - :meth:`~pyModbusTCP.client.ModbusClient.read_device_identification`
+
 Output of mbtcp-client
 ----------------------
 
@@ -291,7 +349,7 @@ in decimal and hexadecimal, the registers in hexadecimal, unsigned, signed, bina
 .. code-block:: none
 
     $ mbtcp-client -p 5020 read-holding 10 -n 3
-    read-holding · localhost:5020 · unit 1 · 3 holding registers @ 10..12 · 2.8 ms
+    read-holding (FC 03) · localhost:5020 · unit 1 · 3 holding registers @ 10..12 · 2.8 ms
 
       Offset  Address  Addr hex     Hex  Unsigned  Signed  Binary               ASCII
       ──────  ───────  ────────  ──────  ────────  ──────  ───────────────────  ─────
@@ -300,7 +358,7 @@ in decimal and hexadecimal, the registers in hexadecimal, unsigned, signed, bina
            2       12    0x000C  0x4142     16706   16706  0100 0001 0100 0010  AB
 
     $ mbtcp-client -p 5020 read-coils 100 -n 15
-    read-coils · localhost:5020 · unit 1 · 15 coils @ 100..114 · 4.6 ms
+    read-coils (FC 01) · localhost:5020 · unit 1 · 15 coils @ 100..114 · 4.6 ms
 
       Offset  Address  Addr hex  +0 +1 +2 +3 +4  +5 +6 +7 +8 +9
       ──────  ───────  ────────  ──────────────────────────────
@@ -318,9 +376,11 @@ marked ``*``) for a few seconds. ``--no-color`` (or the ``NO_COLOR`` environment
 ``-f/--format`` chooses another output, for a script:
 
 - ``plain``: one ``address value`` line per item (``--hex`` and ``--signed`` choose the notation of the registers);
-- ``csv``: ``timestamp,address,value`` lines, after a header line; a text of ``device-id`` that a spreadsheet would
-  read as a formula (it starts with ``=``, ``+``, ``-`` or ``@``) gets a leading ``'``, so it is shown as text;
-- ``json``: one JSON object per read (JSON Lines with ``-i``);
+- ``csv``: ``timestamp,address,value`` lines, after a header line; a text of ``read-device-id`` that a
+  spreadsheet would read as a formula (it starts with ``=``, ``+``, ``-`` or ``@``) gets a leading ``'``, so it is
+  shown as text;
+- ``json``: one JSON object per read (JSON Lines with ``-i``), with the full name of the command and its function
+  code;
 - ``auto`` (default): ``table`` on a terminal, ``plain`` otherwise (a pipe, a file), so the output of a script never
   changes.
 
@@ -334,7 +394,7 @@ Values on several registers
 
 The Modbus specification only defines 16 bits registers, sent big endian. A 32 or 64 bits value is stored on 2 or 4
 consecutive registers, in an order that each device chooses: there is no standard, see the documentation of the
-device. ``read-holding``, ``read-input-regs``, ``write-registers`` and ``write-read`` accept:
+device. ``read-holding``, ``read-input``, ``write-registers`` and ``write-read`` accept:
 
 - ``-T/--type``: ``uint16`` (default), ``int16`` (1 register), ``uint32``, ``int32``, ``float32`` (2 registers),
   ``uint64``, ``int64``, ``float64`` (4 registers, IEEE 754 for the floats);
@@ -357,7 +417,7 @@ values (``-n 2 -T float32`` reads 4 registers) and the table shows each value wi
 .. code-block:: none
 
     $ mbtcp-client -p 5020 read-holding 20 -n 2 -T float32 -B CDAB
-    read-holding · localhost:5020 · unit 1 · 2 float32 CDAB @ 20..23 · 1.9 ms
+    read-holding (FC 03) · localhost:5020 · unit 1 · 2 float32 CDAB @ 20..23 · 1.9 ms
 
       Offset  Address  Addr hex  Value         Hex  Registers
       ──────  ───────  ────────  ─────  ──────────  ─────────

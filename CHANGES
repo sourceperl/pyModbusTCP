@@ -71,6 +71,9 @@ Revision history for pyModbusTCP
       1), two masters mixed their frames on the line.
     - the short options mean the same thing in every tool: mbtcp-client -b/--byte-order becomes -B/--byte-order,
       mbtcp-rtu-scan -f/--function becomes -F/--function.
+    - mbtcp-client: read-inputs becomes read-discrete, read-input-regs read-input and device-id read-device-id. fc and
+      the function code is the short name of a command: fc3 (or fc03), fc16...; the help and the table show the
+      function code, the json output has it in "function".
     - mbtcp-tcp2rtu gets -6/--ipv6 and --idle-timeout, like mbtcp-server; both refuse an IPv6 -H address without -6.
     - utils: word_list_to_long() raises ValueError when the number of words is not a multiple of 2 (4 with
       long_long).
@@ -112,7 +115,7 @@ Revision history for pyModbusTCP
     - no port hijacking on Windows; the errors of user code, and of a connection (like no thread left for its
       session: socketserver printed a traceback on stderr for each one), are logged with a rate limit; the queue of
       the change events is bounded (MemoryStore.notify_queue_size and notify_queue_values); no formula
-      injection in the csv of mbtcp-client device-id.
+      injection in the csv of mbtcp-client read-device-id.
     - server: with no file descriptor left (too many connections for the limit of the process), accept() no
       longer loops at 100% of a core without a log: it waits 0.1 s between two tries and the error is logged
       with a rate limit.
@@ -253,7 +256,7 @@ Revision history for pyModbusTCP
       -b/--parity/--stopbits/-e and the RS-485 options set the line), every command works the same way; needs
       pyserial. mbtcp-rtu-scan prints this command too for the slave found. --echo skips the local echo of an
       adapter (default: no echo, never detected): a copy of the request was always skipped as an echo, but it is the
-      response of 0x05 and 0x06, write-coil and write-register ended in a timeout without an echo adapter.
+      response of 0x05 and 0x06, these writes ended in a timeout without an echo adapter.
     - mbtcp-server: -p 0 listens on a free port chosen by the system, given by the "Listening on host:port" log.
     - constants: the max quantities of a request (MAX_READ_BITS, MAX_READ_REGS, MAX_WRITE_BITS, MAX_WRITE_REGS,
       MAX_WRITE_READ_REGS) and BROADCAST_FUNCTION_CODES, defined once for the client, the server and the tools (they
