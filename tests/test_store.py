@@ -342,6 +342,18 @@ class TestNotifications(unittest.TestCase):
         store.join_notifications()
         self.assertEqual(len(threads), 1)
 
+    def test_unsubscribe_twice(self) -> None:
+        """The same listener subscribed twice: an unsubscribe() called again doesn't remove the other subscription."""
+        store = MemoryStore(16)
+        calls: list[ChangeEvent] = []
+        unsubscribe = store.subscribe(calls.append)
+        store.subscribe(calls.append)
+        for value in (1, 2):
+            unsubscribe()
+            with store.transaction(client_ctx()) as tx:
+                tx.write(H, 0, [value])
+        self.assertEqual(len(calls), 2)
+
     def test_threaded_listener_no_thread_left(self) -> None:
         """subscribe(threaded=True) when no thread can be started: an error, nothing registered, a retry works."""
         store = MemoryStore(16)

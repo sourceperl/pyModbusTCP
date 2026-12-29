@@ -100,7 +100,9 @@ SERIAL PORT FAILURE
 If the serial port fails while running (e.g. USB adapter unplugged), the
 gateway does NOT stop: the TCP server stays up, requests get exception 0x0B
 while the port is down, and the port is reopened automatically (one attempt
-per second, on incoming requests) as soon as the device is back.
+per second, on incoming requests) as soon as the device is back. A broadcast
+is the exception: it still gets its normal response (see BROADCAST), then it
+is lost, and logged.
 The port must however be openable at startup, otherwise the gateway exits.
 Exit codes: 0 normal stop (Ctrl-C or SIGTERM), 1 serial port cannot be opened at
 startup, 2 Modbus server error or invalid parameter.
@@ -551,6 +553,7 @@ class TcpToRtuWorker(_rtu.SerialLink):
         self._overloaded_log = LogThrottle(logger)
         self._broadcast_busy_log = LogThrottle(logger, level=logging.INFO)
         self._broadcast_dropped_log = LogThrottle(logger)
+        self._broadcast_lost_log = LogThrottle(logger)
         self._abandoned_log = LogThrottle(logger, level=logging.INFO)
         self._too_old_log = LogThrottle(logger)
         self._stray_log = LogThrottle(logger)
@@ -667,16 +670,25 @@ class TcpToRtuWorker(_rtu.SerialLink):
         """Do the exchange of a request on the serial line, if it's still wanted (its response is empty on error)."""
         try:
             # port lost and not yet back: fail fast, the client gets a modbus exception
-            if self._still_wanted(rtu_query) and self._ensure_port_open():
-                rtu_query.response.raw = self._transaction(rtu_query.request.raw)
+            if self._still_wanted(rtu_query):
+                if self._ensure_port_open():
+                    rtu_query.response.raw = self._transaction(rtu_query.request.raw)
+                elif rtu_query.is_broadcast:
+                    self._log_broadcast_lost()
         except SERIAL_IO_ERRORS as e:
             # typically the USB adapter was unplugged (errno 5, Input/output error).
             # Never stop: close the port, the client gets a modbus exception
             # and the port is reopened automatically on a later request
             self._on_io_error(e)
+            if rtu_query.is_broadcast:
+                self._log_broadcast_lost()
         except Exception:  # noqa: BLE001
             # safety net: the worker must survive, or every client would hang
             self._error_log.event('Unexpected error in serial worker: %(count)d error(s)', exc_info=True)
+
+    def _log_broadcast_lost(self) -> None:
+        """A broadcast lost with the serial port: its client already has a normal response, only the log can tell it."""
+        self._broadcast_lost_log.event('Broadcast lost, the serial port is down: %(count)d request(s)')
 
     def _still_wanted(self, rtu_query: RtuQuery) -> bool:
         """A request taken from the queue: True if it must still be written on the bus.

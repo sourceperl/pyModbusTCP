@@ -174,7 +174,8 @@ host (a request after a broadcast is never written before it). A few broadcasts 
 
 A client that sends broadcasts too fast never builds a long backlog: an old write is never applied long after it
 stopped (a pyModbusTCP client spaces its broadcasts by ``broadcast_interval``, 0.15 s by default). A broadcast lost on
-the gateway (dropped, or a serial port lost) is never reported to the client: it already got its response.
+the gateway (dropped, or a serial port lost) is never reported to the client: it already got its response. It is only
+logged on the gateway.
 
 .. code-block:: bash
 

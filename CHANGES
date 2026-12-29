@@ -359,6 +359,10 @@ Revision history for pyModbusTCP
       the other tools (it was 5020).
     - server: a Ctrl-C in start() just after the start of the server thread left this thread running, on a closed socket:
       it took a whole core, and stop() didn't stop it (only for a program that goes on after a KeyboardInterrupt).
+    - server: the function returned by subscribe() called twice removed another subscription of the same listener (with
+      the same options).
+    - mbtcp-tcp2rtu: a broadcast lost with the serial port (--allow-broadcast) is logged: its client can't know it, it
+      already has a normal response, and nothing told it (the documentation says that it is logged).
 
 0.4.0a4 2026-10-28 (pre-release, alpha)
 

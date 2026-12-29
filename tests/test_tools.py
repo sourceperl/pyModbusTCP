@@ -1233,6 +1233,38 @@ def test_tcp2rtu_broadcast_max_age() -> None:
         assert [frame[3] for _, frame in port.writes] == [0, 1]
 
 
+def test_tcp2rtu_broadcast_port_lost(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A broadcast lost with the serial port (in its write, then while the port is down) is logged: its client can't
+    know it, it already has a normal response."""
+    serial = pytest.importorskip('serial')
+    from pyModbusTCP.tools import tcp_to_rtu_gw
+
+    class LostSerial(SilentSerial):
+        def write(self, data: bytes) -> int:
+            raise serial.SerialException('unplugged')
+
+        def close(self) -> None:
+            self.is_open = False
+
+        def open(self) -> None:
+            raise serial.SerialException('no such device')
+
+    worker = tcp_to_rtu_gw.TcpToRtuWorker(LostSerial(), allow_broadcast=True)  # type: ignore[arg-type]
+    lost: list[str] = []
+    monkeypatch.setattr(worker._broadcast_lost_log, 'event', lost.append)
+    for exp_count in (1, 2):
+        query = tcp_to_rtu_gw.RtuQuery()
+        query.request.build(raw_pdu=bytes.fromhex('06000a002a'), slave_address=0)
+        worker._process(query)
+        assert len(lost) == exp_count
+        assert not worker.serial_port.is_open
+    # a request to one slave: its client gets an exception, it's not counted
+    query = tcp_to_rtu_gw.RtuQuery()
+    query.request.build(raw_pdu=bytes.fromhex('06000a002a'), slave_address=1)
+    worker._process(query)
+    assert len(lost) == 2
+
+
 def queue_behind_silent_slave(port: Any, pdu: str, wait: float, close: str = '', extra: bytes = b'',
                               **kwargs: Any) -> bytes:
     """A request of 127.0.0.1 to unit 9, queued behind a read of a silent slave that holds the line for 1 s (the

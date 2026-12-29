@@ -266,7 +266,7 @@ class _Mapping:
         return self.start + self.count
 
 
-@dataclass
+@dataclass(eq=False)  # compared by identity: unsubscribe() only removes its own entry, never an identical one
 class _ListenerEntry:
     listener: Listener
     app_writes: bool
