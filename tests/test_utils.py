@@ -18,7 +18,9 @@ from pyModbusTCP.utils import (
     int2bits,
     long_list_to_word,
     longs2words,
+    reset_bit,
     set_bit,
+    toggle_bit,
     twos_c,
     twos_c_l,
     valid_host,
@@ -44,6 +46,28 @@ class TestUtils(unittest.TestCase):
         self.assertEqual(int2bits(0xffff), [True]*16)
         self.assertEqual(int2bits(0xf007), [True]*3 + [False]*9 + [True]*4)
         self.assertEqual(int2bits(6, 4), [False, True, True, False])
+
+    def test_negative_size_and_offset(self) -> None:
+        """A negative size, length or bit offset is refused, it is never silently ignored."""
+        # a negative size gave the empty list of a size of 0, a negative length a negative byte count
+        self.assertRaises(ValueError, get_bits_from_int, 5, -1)
+        self.assertRaises(ValueError, byte_length, -9)
+        self.assertEqual(get_bits_from_int(5, 0), [])
+        self.assertEqual(byte_length(0), 0)
+        # a size of 0 (or negative) has no sign bit: the error names the argument, not a shift
+        with self.assertRaisesRegex(ValueError, 'val_size = 0: must be at least 1'):
+            get_2comp(0, 0)
+        self.assertRaises(ValueError, get_2comp, 0, -1)
+        self.assertRaises(ValueError, get_list_2comp, [0], 0)
+        # the bit offsets start at 0 (the lsb)
+        for func in (get_bit, set_bit, reset_bit, toggle_bit):
+            with self.subTest(func=func.__name__):
+                self.assertRaises(ValueError, func, 1, -1)
+        # a size, a length or an offset that is not an int
+        self.assertRaises(TypeError, get_bits_from_int, 5, 1.5)
+        self.assertRaises(TypeError, byte_length, '8')
+        self.assertRaises(TypeError, get_2comp, 0, None)
+        self.assertRaises(TypeError, get_bit, 1, 0.5)
 
     def test_ieee(self) -> None:
         """Test IEEE functions: decode_ieee and encode_ieee."""
