@@ -42,13 +42,12 @@ pip install pyModbusTCP
 pip install pyModbusTCP==0.3.1
 ```
 
-Pre-release (alpha) of the next version 0.4.0, to test it before the final release: the command line tools, their
-options and their output may still change. pip installs the latest final release by default, ask for a pre-release
-explicitly:
+Pre-release (release candidate) of the next version 0.4.0, to test it before the final release: only fixes are
+expected until then. pip installs the latest final release by default, ask for a pre-release explicitly:
 
 ```bash
 # a specific pre-release
-pip install pyModbusTCP==0.4.0a4
+pip install pyModbusTCP==0.4.0rc1
 # or the latest release, pre-releases included
 pip install --pre pyModbusTCP
 ```
@@ -149,7 +148,7 @@ python -m pyModbusTCP.tools server --help
 python -m pyModbusTCP.tools client -H 192.168.1.10 read-holding 0 -n 4
 
 # the serial tools need pyserial (an optional dependency)
-pip install "pyModbusTCP[serial]==0.4.0a4"
+pip install "pyModbusTCP[serial]==0.4.0rc1"
 python -m pyModbusTCP.tools tcp2rtu --help
 python -m pyModbusTCP.tools rtu2tcp --help
 python -m pyModbusTCP.tools rtu-scan --help
@@ -161,7 +160,7 @@ install the optional package pyModbusTCP-cli. A plain `pip install pyModbusTCP` 
 
 ```bash
 # in a virtual environment, with the library
-pip install "pyModbusTCP[cli]==0.4.0a4"
+pip install "pyModbusTCP[cli]==0.4.0rc1"
 # or as isolated command line tools
 pipx install pyModbusTCP-cli
 ```

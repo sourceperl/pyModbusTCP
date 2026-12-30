@@ -1,6 +1,6 @@
 Revision history for pyModbusTCP
 
-0.4.0a5.dev0 (not released)
+0.4.0rc1 2026-12-30 (pre-release, release candidate)
 
     All the changes since 0.3.1 (pre-releases included). To upgrade, see "Migrating from 0.3" in the client guide and
     "Migrating from DataBank and DataHandler" in the server guide (https://pymodbustcp.readthedocs.io/), or pin

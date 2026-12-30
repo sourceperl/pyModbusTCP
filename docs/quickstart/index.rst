@@ -27,9 +27,10 @@ The library only needs the standard library. Two optional extras add the :doc:`c
 
 .. note::
 
-    This documentation describes version 0.4.0, only available as a pre-release (alpha) for now: pip installs the
-    stable 0.3.1 by default. Ask for the pre-release explicitly, with ``pip install pyModbusTCP==0.4.0a4`` (or
-    ``"pyModbusTCP[cli]==0.4.0a4"``), or with ``pip install --pre pyModbusTCP``.
+    This documentation describes version 0.4.0, only available as a pre-release (release candidate) for now: pip
+    installs the stable 0.3.1 by default. Ask for the pre-release explicitly, with
+    ``pip install pyModbusTCP==0.4.0rc1`` (or ``"pyModbusTCP[cli]==0.4.0rc1"``), or with
+    ``pip install --pre pyModbusTCP``.
 
 To install the development version from GitHub:
 

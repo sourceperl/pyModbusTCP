@@ -21,11 +21,11 @@ command in the PATH and installs no dependency (the serial tools then need `pip 
 pipx install pyModbusTCP-cli
 
 # or in a virtual environment, with the library
-pip install "pyModbusTCP[cli]==0.4.0a4"
+pip install "pyModbusTCP[cli]==0.4.0rc1"
 ```
 
-**Alpha**: pyModbusTCP-cli is new with pyModbusTCP 0.4.0, only pre-releases exist for now. The commands, their
-options and their output may still change before the final release. Without a version or `--pre`,
+**Release candidate**: pyModbusTCP-cli is new with pyModbusTCP 0.4.0, only pre-releases exist for now, and only fixes
+are expected before the final release. Without a version or `--pre`,
 `pip install "pyModbusTCP[cli]"` installs the stable pyModbusTCP 0.3.1, without the tools.
 
 Without this package, the tools can still be run from the library alone:
@@ -33,7 +33,7 @@ Without this package, the tools can still be run from the library alone:
 ```bash
 python -m pyModbusTCP.tools server --help
 python -m pyModbusTCP.tools client --help
-pip install "pyModbusTCP[serial]==0.4.0a4"  # pyserial, only needed by the serial tools
+pip install "pyModbusTCP[serial]==0.4.0rc1"  # pyserial, only needed by the serial tools
 python -m pyModbusTCP.tools tcp2rtu --help
 python -m pyModbusTCP.tools rtu2tcp --help
 python -m pyModbusTCP.tools rtu-scan --help
