@@ -156,7 +156,7 @@ FAIR SHARE OF THE SERIAL LINE
 -----------------------------
 The serial line serves one request at a time, and a request to a slave that
 doesn't answer holds it for the whole timeout (-t). So no client host can
-monopolize it, nor a few of them:
+monopolize it alone:
 - the waiting requests are served in turn by client host (an IPv4 address, or
   a /64 network for IPv6, see --ipv6-host-prefix, round robin): a request waits
   for at most one request of each other host, however many requests they send;
@@ -167,7 +167,9 @@ monopolize it, nor a few of them:
   client takes the place of the most idle session (--no-evict-idle: refused);
   a session without any request for --idle-timeout (default 300 s) is closed.
 With N hosts that send requests at the same time, each one gets 1/N of the
-serial line: a client timeout must be long enough for N requests.
+serial line: a client timeout must be long enough for N requests. The queue
+holds 16 requests: nine hosts that keep it full can shut the others out
+(exception 0x0A), --allow and a firewall are the protection.
 Refused requests are logged once, then once per 10 s at most (with their
 count), so a request flood can't flood the log.
 

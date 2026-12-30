@@ -131,8 +131,8 @@ if [[ "$RELEASE" -eq 1 && "$VERSION" != *.dev* ]]; then
     fi
 fi
 # the install commands of the docs pin a pre-release: the one they document, VERSION without its .devN suffix (a
-# development version 0.4.0a4.dev0 documents 0.4.0a4). An error for a release (the docs are in the sdist and on
-# readthedocs), a warning otherwise
+# development version 0.4.0a4.dev0 documents 0.4.0a4). An error for a release (the README is on
+# PyPI, the docs on readthedocs), a warning otherwise
 PIN_VERSION="${VERSION%%.dev*}"
 stale="$(grep -rnoE '==[0-9]+\.[0-9]+\.[0-9]+(a|b|rc)[0-9]+' README.md "$CLI_DIR/README.md" docs --include='*.md' \
          --include='*.rst' | grep -vE "==${PIN_VERSION//./\\.}\$" || true)"
