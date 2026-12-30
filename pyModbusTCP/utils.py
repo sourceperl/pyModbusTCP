@@ -22,7 +22,11 @@ def get_bits_from_int(val_int: int, val_size: int = 16) -> list[bool]:
     :type val_size: int
     :returns: list of boolean "bits" (the least significant first)
     :rtype: list
+    :raises ValueError: if val_size is negative: a size can't be negative, the empty list of a negative
+                        size would look like the one of a size of 0
+    :raises TypeError: if val_size is not an int
     """
+    val_size = _checked_size(val_size, 'val_size', 0)
     bits = []
     # populate bits list with bool items of val_int
     for i in range(val_size):
@@ -42,8 +46,11 @@ def byte_length(bit_length: int) -> int:
     :type bit_length: int
     :returns: the number of bytes
     :rtype: int
+    :raises ValueError: if bit_length is negative: a length can't be negative, the result would be a
+                        negative (or zero) number of bytes
+    :raises TypeError: if bit_length is not an int
     """
-    return (bit_length + 7) // 8
+    return (_checked_size(bit_length, 'bit_length', 0) + 7) // 8
 
 
 def test_bit(value: int, offset: int) -> bool:
@@ -55,8 +62,10 @@ def test_bit(value: int, offset: int) -> bool:
     :type offset: int
     :returns: value of bit at offset position
     :rtype: bool
+    :raises ValueError: if offset is negative: the bit offsets start at 0 (the lsb)
+    :raises TypeError: if offset is not an int
     """
-    mask = 1 << offset
+    mask = 1 << _checked_size(offset, 'offset', 0)
     return bool(value & mask)
 
 
@@ -69,8 +78,10 @@ def set_bit(value: int, offset: int) -> int:
     :type offset: int
     :returns: value of integer with bit set
     :rtype: int
+    :raises ValueError: if offset is negative: the bit offsets start at 0 (the lsb)
+    :raises TypeError: if offset is not an int
     """
-    mask = 1 << offset
+    mask = 1 << _checked_size(offset, 'offset', 0)
     return int(value | mask)
 
 
@@ -83,8 +94,10 @@ def reset_bit(value: int, offset: int) -> int:
     :type offset: int
     :returns: value of integer with bit reset
     :rtype: int
+    :raises ValueError: if offset is negative: the bit offsets start at 0 (the lsb)
+    :raises TypeError: if offset is not an int
     """
-    mask = ~(1 << offset)
+    mask = ~(1 << _checked_size(offset, 'offset', 0))
     return int(value & mask)
 
 
@@ -97,8 +110,10 @@ def toggle_bit(value: int, offset: int) -> int:
     :type offset: int
     :returns: value of integer with bit inverted
     :rtype: int
+    :raises ValueError: if offset is negative: the bit offsets start at 0 (the lsb)
+    :raises TypeError: if offset is not an int
     """
-    mask = 1 << offset
+    mask = 1 << _checked_size(offset, 'offset', 0)
     return int(value ^ mask)
 
 
@@ -214,8 +229,11 @@ def get_2comp(val_int: int, val_size: int = 16) -> int:
     :type val_size: int
     :returns: 2's complement result
     :rtype: int
-    :raises ValueError: if mismatch between val_int and val_size
+    :raises ValueError: if mismatch between val_int and val_size, or if val_size is not at least 1:
+                        a value has at least 1 bit (its sign bit)
+    :raises TypeError: if val_size is not an int
     """
+    val_size = _checked_size(val_size, 'val_size', 1)
     # avoid overflow
     if not (-1 << val_size - 1) <= val_int < (1 << val_size):
         err_msg = 'could not compute two\'s complement for %i on %i bits'
@@ -552,3 +570,19 @@ def _to_int_list(values: Iterable[Any], name: str) -> list[int]:
         return list(map(operator.index, values))
     except TypeError:
         raise TypeError(f"{name} items must be an int") from None
+
+
+def _checked_size(value: Any, name: str, minimum: int) -> int:
+    """Return value as an int, a size, a length or an offset of at least minimum.
+
+    A negative size is refused (ValueError), like the other out of range values of this module: it would
+    silently give an empty list or a negative number of bytes, or fail later with the "negative shift count"
+    of a shift by a negative number, that doesn't say which argument is wrong.
+
+    :raises TypeError: if value can't be used as an integer (str, float...)
+    :raises ValueError: if value is lower than minimum
+    """
+    value = _to_int(value, name)
+    if value < minimum:
+        raise ValueError(f'{name} = {value}: must be at least {minimum}')
+    return value
