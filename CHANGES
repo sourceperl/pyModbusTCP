@@ -2,374 +2,71 @@ Revision history for pyModbusTCP
 
 0.4.0a5.dev0 (not released)
 
-    Summary of the changes since 0.3.1, the pre-releases 0.4.0a1 to 0.4.0a4 included (the changes since 0.4.0a4
-    are listed at the end). The details are in the documentation (https://pymodbustcp.readthedocs.io/), the
-    security choices in SECURITY.md. Before an upgrade from 0.3.x, read the breaking changes and the guide
-    "Migrating from 0.3" (client) and "Migrating from DataBank and DataHandler" (server); pin pyModbusTCP<0.4 to
-    stay on 0.3.x.
+    All the changes since 0.3.1 (pre-releases included). To upgrade, see "Migrating from 0.3" in the client guide and
+    "Migrating from DataBank and DataHandler" in the server guide (https://pymodbustcp.readthedocs.io/), or pin
+    pyModbusTCP<0.4 to stay on 0.3.x.
 
-    Breaking change, Python:
+    Breaking changes:
 
-    - Python 3.11 or later: Python 3.10 (no security fix since October 2026) is not supported any more, pip installs
-      pyModbusTCP 0.3.x on it.
-
-    Breaking changes, client:
-
-    - stricter argument checks: TypeError/ValueError instead of a silent conversion or truncation; the flags
-      (auto_open, auto_close, tcp_no_delay, broadcast=) are bools only, an address, a count or an id is never a bool,
-      coil values still accept integers.
-    - ModbusClient(host=...) refuses the legacy IPv4 forms ("127.1", "192.168.010.1"...).
-    - the arguments of ModbusClient after auto_close are keyword-only, no_delay is renamed tcp_no_delay.
-    - the request methods use the same argument names: address, count, value, values (write_address, write_values,
-      read_address, read_count for write_read_multiple_registers()); the old names (bit_addr=, reg_nb=...) raise
-      TypeError.
-    - an invalid reply (header, function code, size, echo or extra data that don't match the request) sets
-      last_error to MB_FRAME_ERR, MB_RECV_ERR is a network error only.
-    - a host name that can't be resolved sets last_error to MB_RESOLVE_ERR (it was MB_CONNECT_ERR).
-
-    Breaking changes, server:
-
-    - DataBank and DataHandler are replaced by a data store (MemoryStore), see "Migrating from DataBank and
-      DataHandler" in the server guide. "from pyModbusTCP.server import DataBank" (or DataHandler) raises an
-      ImportError that names the replacement and the guide; hasattr() and getattr() with a default raise it too for
-      these two names.
-    - secure defaults: idle_timeout (300 s), request_timeout (30 s), max_connections (128) and max_connections_per_host
-      (16), None disables them; start() raises NetworkError if already running.
-    - with max_connections reached, a new client takes the place of the most idle session (evict_idle=True,
-      --no-evict-idle for the tools to refuse it instead).
-    - the arguments of ModbusServer after no_block are keyword-only, no_block and ipv6 must be bools.
-    - an empty host, a legacy IPv4 form ("0", "127.1"...) or the wildcard address in another form ('::ffff:0.0.0.0',
-      '::0') is refused: use '0.0.0.0' or '::' for every interface; a host given by name is resolved once by
-      start(), and refused if it resolves to the wildcard address.
-    - allowed_hosts is a tuple of str; in an allow list (allowed_hosts, AccessControl, -A/--allow), an entry with host
-      bits set, a link-local entry or an entry with an interface is refused, an IPv4-mapped entry becomes IPv4.
-    - a request of a standard function (0x01 to 0x06, 0x0F, 0x10, 0x17, 0x2B/0x0E) with bytes after its fields gets
-      the exception 0x03 (illegal data value) and is never executed (0.3.x ignored these bytes and executed it). A
-      client that pads its requests must send them without these bytes.
-    - function 0x2B: a MEI type other than 0x0E (read device identification), or a read device identification on a
-      server without device_id, gets the exception 0x01 (illegal function, a function the server doesn't support, like
-      mbtcp-tcp2rtu answers a filtered MEI type) instead of 0x02 (illegal data address).
-    - ipv6=True: the server only accepts IPv6 clients, on every system (IPV6_V6ONLY is always set, it was left to the
-      system default: a dual stack on Linux, where '::' also accepted the IPv4 clients). dual_stack=True (--dual-stack
-      for mbtcp-server and mbtcp-tcp2rtu, with -6) accepts the IPv4 clients too.
-    - the typed shortcuts of the store take a byte_order (ByteOrder, default ABCD) instead of big_endian.
-    - a ModbusException subclass with a code out of 1 to 255 is refused at its definition (ValueError).
-    - the check function of a Guard must return True to allow an access: any other value (None included) refuses it.
-    - TypeError at once for a listener (subscribe()), a check (Guard) or a read or write (MemoryStore.map()) that is not
-      a function, an address or a count of map() that is not an int, app_writes= or threaded= that is not a bool, and
-      default_bit='False' (a text set every bit to True): the error came at the first request, or never.
-
-    Breaking changes, tools, utils and examples:
-
-    - mbtcp-tcp2rtu and mbtcp-rtu2tcp relay only the standard data functions by default (the others get exception
-      0x01), "--functions all" relays every function.
-    - mbtcp-tcp2rtu refuses a request of a standard function (0x01 to 0x07, 0x0B, 0x0C, 0x0F to 0x11, 0x14 to 0x18,
-      0x2B/0x0E) that is not exactly the size of its fields, with exception 0x03 (illegal data value), even with
-      "--functions all": it is never written on the serial line.
-    - the serial tools (the gateways, mbtcp-rtu-scan, mbtcp-client --serial) open their port in exclusive mode (flock on
-      Linux and macOS, always the case on Windows): a port already used by another one of them is refused (exit code
-      1), two masters mixed their frames on the line.
-    - the short options mean the same thing in every tool: mbtcp-client -b/--byte-order becomes -B/--byte-order,
-      mbtcp-rtu-scan -f/--function becomes -F/--function.
-    - mbtcp-client: read-inputs becomes read-discrete, read-input-regs read-input and device-id read-device-id. fc and
-      the function code is the short name of a command: fc3 (or fc03), fc16...; the help and the table show the
-      function code, the json output has it in "function".
-    - mbtcp-tcp2rtu gets -6/--ipv6 and --idle-timeout, like mbtcp-server; both refuse an IPv6 -H address without -6.
-    - utils: word_list_to_long() raises ValueError when the number of words is not a multiple of 2 (4 with
-      long_long).
-    - examples: client_serial_gw.py and server_serial_gw.py are removed (replaced by the gateways of the tools),
-      server_schedule.py no longer needs the schedule package.
+    - Python 3.11 or later is required.
+    - ModbusClient: invalid arguments raise TypeError or ValueError (no more silent conversion or truncation), legacy
+      IPv4 forms like "127.1" are refused.
+    - ModbusClient: the request methods now use the argument names address, count, value and values (bit_addr, reg_nb...
+      are removed).
+    - ModbusClient: last_error is MB_FRAME_ERR for an invalid reply, MB_RESOLVE_ERR for a host name not resolved.
+    - ModbusServer: DataBank and DataHandler are replaced by MemoryStore.
+    - ModbusServer: the arguments after no_block are keyword-only, no_block and ipv6 must be bools.
+    - ModbusServer: limits by default, None disables them: idle_timeout (300 s), request_timeout (30 s), max_connections
+      (128, a new client then replaces the most idle one, see evict_idle), max_connections_per_host (16).
+    - ModbusServer: an empty host or a legacy IPv4 form is refused, use '0.0.0.0' or '::' for every interface.
+    - ModbusServer: ipv6=True accepts IPv6 clients only, add dual_stack=True (with host '::') for the IPv4 clients.
+    - ModbusServer: start() raises NetworkError if the server is already running.
+    - ModbusServer: a standard request with extra bytes gets the exception 0x03, function 0x2B without device_id or with
+      an unknown MEI type gets 0x01 (was 0x02).
+    - utils: word_list_to_long(), long_list_to_word(), encode_ieee() and decode_ieee() check their arguments (TypeError
+      or ValueError).
+    - examples: client_serial_gw.py and server_serial_gw.py are removed, replaced by the gateways below.
 
     New features:
 
-    - server: transactions (every request is atomic), access rules (ReadOnly, AccessControl, Guard), one store per unit
-      id, read_only, allowed_hosts, ipv6_host_prefix; the settings are properties that apply at once to a running
-      server. A space of MemoryStore can start at any address (MemoryStore(0, holding_registers=range(40_000,
-      41_000)), MemoryStore.addresses()); a ChangeEvent gives the ranges written (writes) and the changes;
-      ClientInfo (the client of a RequestContext) is imported from pyModbusTCP.server, for the tests of a wrapper.
-    - codec: Codec(DataType, ByteOrder) for 16/32/64 bits integers and IEEE floats, for the client and the store.
-    - client: context manager, timeout for the whole request, broadcast (unit id 0), connect retries with backoff
-      (connect_retries, connect_retry_delay).
-    - tools: mbtcp-server, mbtcp-client, the gateways mbtcp-tcp2rtu and mbtcp-rtu2tcp (RS-485 mode, function filter,
-      broadcasts) and mbtcp-rtu-scan (finds the serial settings and the address of RTU slaves), with
-      "python -m pyModbusTCP.tools" or the commands of "pip install pyModbusTCP[cli]".
-    - constants: the function codes READ_EXCEPTION_STATUS (0x07), GET_COMM_EVENT_COUNTER (0x0B), GET_COMM_EVENT_LOG
-      (0x0C), REPORT_SERVER_ID (0x11), READ_FILE_RECORD (0x14) and READ_FIFO_QUEUE (0x18), not implemented by the
-      client and the server (like 0x15 and 0x16).
-    - type hints on the whole package (py.typed), documentation rewritten, SECURITY.md.
-    - DeviceIdentification(objects_id=) is renamed objects_by_id= (objects_id still works, with a DeprecationWarning).
-
-    Security:
-
-    - gateways, hidden RTU frames: a slave that ends a frame by its size (not by the silence of 3.5 chars) takes the
-      bytes after a request or a response for the next frame, a hidden request to any slave of the bus.
-      mbtcp-tcp2rtu writes on the bus only a request of a standard function with exactly the size of its fields (a
-      write can't hide behind a read with --read-only, nor a diagnostics 0x08 behind a 0x03); mbtcp-rtu2tcp writes
-      the response of a standard function (0x01 to 0x06, 0x0F, 0x10, 0x16, 0x17, 0x2B/0x0E) only if it is consistent
-      with its request, else the master gets the exception 0x0B.
-    - gateways, broadcasts: mbtcp-tcp2rtu checks a broadcast like a slave would (size, coil value of 0x05, quantity
-      and byte count of 0x0F and 0x10, end of the range of addresses): an invalid one gets the exception of a slave
-      and is never written on the bus.
-    - server: allowed_hosts is checked again when a session starts (a whitelist changed while a client was
-      connecting let it in); the wildcard address is refused the same way on every Python release.
-    - no port hijacking on Windows; the errors of user code, and of a connection (like no thread left for its
-      session: socketserver printed a traceback on stderr for each one), are logged with a rate limit; the queue of
-      the change events is bounded (MemoryStore.notify_queue_size and notify_queue_values); no formula
-      injection in the csv of mbtcp-client read-device-id.
-    - server: with no file descriptor left (too many connections for the limit of the process), accept() no
-      longer loops at 100% of a core without a log: it waits 0.1 s between two tries and the error is logged
-      with a rate limit.
+    - command line tools: mbtcp-server, mbtcp-client, mbtcp-tcp2rtu and mbtcp-rtu2tcp (serial gateways), mbtcp-rtu-scan.
+      Run them with "python -m pyModbusTCP.tools" or install the commands with "pip install pyModbusTCP[cli]".
+    - ModbusClient: context manager, timeout for the whole request, broadcast, connect retries, ip_version.
+    - ModbusServer: atomic requests, change events (subscribe), mapped functions (map), one store per unit id.
+    - ModbusServer: access rules with allowed_hosts, read_only, ReadOnly, AccessControl and Guard.
+    - ModbusServer: settings are properties, checked when set. They apply at once to a running server, except host,
+      port, no_block, ipv6 and dual_stack (next start()).
+    - codec: 16/32/64 bits integers and IEEE floats in any byte order, for the client and the server.
+    - logs: the frames have their own loggers, pyModbusTCP.client.frames and pyModbusTCP.server.frames.
+    - constants: more function codes, the max quantities of a request and the READ_DEVICE_ID_* codes.
+    - DeviceIdentification: objects_id is renamed objects_by_id (the old name still works, with a DeprecationWarning).
+    - type hints on the whole package, new documentation, security guide (SECURITY.md).
 
     Fixes:
 
-    - client: robustness (timeouts, invalid replies, transaction ids, is_open); a request reset while waiting for its
-      reply is no longer sent again (the server may have executed it); a link-local IPv6 address needs its interface;
-      close() reads and drops the replies not read yet, so the connection ends with a FIN, not a RST (on Windows, a
-      RST made the server lose the last requests received, like broadcasts sent just before a close()).
-    - server: Modbus compliance (0x05, 0x0F, 0x10, 0x17, 0x2B/0x0E, MBAP length); a malformed request, a function
-      code 0 or an invalid handler response gets an exception response, the session goes on; Request.reply() and
-      unpack() keep the byte order of their format; read_only also refuses 0x15 and 0x16, a fallback handler only
-      gets the read functions; a session evicted for a new client never processes the request it just received.
-    - server: the threaded change listeners (subscribe(threaded=True)) get the events in the order of the commits; a
-      threaded listener that raises a BaseException (like sys.exit()) is logged, the notification thread goes on.
-    - tools: mbtcp-tcp2rtu never takes a late reply of a slave for the response of another request (a read device
-      identification must have exactly the objects it announces), shares the serial line fairly between the client
-      hosts; mbtcp-rtu2tcp no longer blocks the serial line during a broadcast; mbtcp-rtu-scan only takes a response
-      with the byte count of one value for the answer of a slave; stricter checks of the options.
-    - gateways: they stop within about 5 s, whatever the timeout -t (it was the whole timeout for mbtcp-tcp2rtu, up to 5
-      timeouts for mbtcp-rtu2tcp: SIGKILL after 10 s by docker stop, 90 s by systemd). The requests still waiting are
-      released at once by Ctrl-C too, a broadcast dropped by the stop is logged.
-    - logs: a rate limited message (refused connections, errors of user code, refused requests of the gateways...)
-      logged the count of the events of an interval only at the next event, maybe much later, or never: a burst that
-      stopped left a single "1 connection(s) refused" in the log. The count is now logged at the end of the
-      interval, and when the server or a gateway stops.
-    - codec: decode() refuses a register out of 0 to 65535; utils: valid_host() edge cases, and the same result on
-      every Python release for an IPv4-mapped link-local address.
+    - ModbusClient: a request is no longer sent again if the connection is reset while waiting for its reply (the server
+      may have executed it).
+    - ModbusClient: close() no longer makes a Windows server lose the last requests.
+    - ModbusServer: better compliance with the Modbus specification, a malformed request no longer ends the session.
+    - ModbusServer: read device identification returns all the objects of the requested level and of the levels below.
+    - ModbusServer: no more busy loop when the process has no file descriptor left, no port hijacking on Windows.
 
-    Packaging: pyproject.toml with hatchling, Python 3.11 to 3.15; pyModbusTCP[cli]==X installs exactly
-    pyModbusTCP-cli X, which requires exactly pyModbusTCP X. The files on PyPI come with their attestation (PEP 740).
+    For the testers of 0.4.0a4, these changes may need an update:
 
-    Since 0.4.0a4 (for the testers of the pre-releases, details above):
-
-    - DeviceIdentification: objects_by_id that is not a dict raises TypeError (it was ignored).
-    - mbtcp-server, mbtcp-tcp2rtu: one message, not two, for a listen refused on port 502.
-    - mbtcp-rtu-scan: the name of every exception code (some were shown as "other").
-    - examples/server_multi_unit.py: the position feedback of the valve could stay different from its command, with
-      several clients that write it at once.
-    - server: an exception of more than 2 bytes returned by a function handler is no longer sent (the client refused it
-      and closed the connection), the client gets a "slave device failure".
-    - ModbusServer.stop(): waits for the end of the requests being processed (2 s at most, then a warning). One of them
-      could write in the data store after stop().
-    - SECURITY.md: a firewall rule on a source address can be bypassed by a host of the same network segment (ARP
-      spoofing), the opposite was written. Isolate the server in a segment of trusted hosts, or use a VPN.
-    - pinned tools: only the releases 21 days old or more (7 before): PyPI accepts new files in a release for 14 days,
-      plus 7 days for a compromised one to be found and removed (security).
-    - docs, port 502 without root: "chmod 700" on the virtual environment, without it every account of the host can use
-      the capability of its interpreters (security, do it on an existing one). Unit for systemd, without setcap.
-    - mbtcp-rtu2tcp: a SIGTERM received while a request was queued, or while the lost serial port was waited for, could
-      block the gateway forever (rare): stop() takes no lock now.
-    - ModbusServer.stop(): called by a signal handler during start(), it was lost (the server went on, mbtcp-server too)
-      or it blocked forever. The server is now stopped as soon as it is started.
-    - MemoryStore: a transaction opened with an invalid RequestContext (like client=None or function_code=None) kept the
-      lock of the store forever, every other access was blocked. It only raises an error now. The server always gives a
-      valid context: only the code of an application could do it.
-    - MemoryStore.map(): called in a transaction of the store (like in a mapped function), it blocked the whole store
-      forever. It raises a RuntimeError now.
-    - ReadOnly, AccessControl, Guard, StoreWrapper: a setting of the MemoryStore (lock_timeout, slow_transaction,
-      notify_queue_size, notify_queue_values) set on the wrapper was ignored, without any error or check. It is now set
-      on the wrapped store (security: the limit was believed to be set).
-    - MemoryStore: a transaction nested in another one, that fails with an exception caught by the outer one, kept the
-      values it wrote. They are now restored, as documented, and are not in the change event.
-    - examples/server_custom_function.py: the limit on the setpoints is removed. It was only in the handler of 0x06:
-      0x10 and 0x17 bypassed it (security, if this example was copied).
-    - mbtcp-rtu2tcp: a request of a standard function must have exactly the size of its fields, like for mbtcp-tcp2rtu
-      (exception 0x03, a broadcast is dropped). A write hidden behind a read was relayed, with --read-only too: a risk
-      if the server is a gateway to another serial line, without this check (security, breaking).
-    - server: the invalid results of a mapped range (MemoryStore.map()) are logged with a rate limit, like the other
-      errors of user code: a client that reads this range in a loop could fill the disk (security).
-    - mbtcp-tcp2rtu: a write could be executed on the serial line long after its client gave up (up to 16 requests wait
-      for the line). A request whose client closed the connection is now dropped, and a write that waited more than
-      --write-max-age (new, default 10 s) gets the exception 0x0A, never written (security, breaking).
-    - server: Request.client_connected(), for a handler that makes a request wait: False once the client has closed the
-      connection.
-    - mbtcp-rtu2tcp: the exceptions of the Modbus/TCP server and its answers not received in time are logged in debug
-      mode only (-d), a server not reachable with a rate limit: each failed request was a warning (security).
-    - mbtcp-server --log-changes never loses a change: a write is answered once logged (the changes could be dropped if
-      the clients wrote faster than the log), the last ones are logged when the server stops, and a write of more than 8
-      values gives all its changes, not only their number. The size of this log has no limit: rotate it.
-    - server: a request of a standard function with bytes after its fields gets the exception 0x03 (breaking).
-    - server: ClientInfo.address (ctx.client.address) of an IPv4 client of a dual-stack IPv6 server is its IPv4 form
-      ('192.168.1.10', it was '::ffff:192.168.1.10'), like in active_sessions, as documented and as allowed_hosts
-      and AccessControl see it: a Guard, a handler or a listener that compares it with an IPv4 address matches it
-      (security). ClientInfo.ip gives it as an ipaddress object, the form to use in an access rule
-      (ctx.client.ip in ip_network('192.168.1.0/24')).
-    - server: ReadOnly(spaces=...) only takes Space members (TypeError otherwise): a space given by its text
-      (['coils']), or a single str, never matched an access and the wrapper protected nothing, without any error
-      (security).
-    - server: a space given by its text ('coils') to the store API (transactions, store.app, map(), size(),
-      addresses(), SpaceAccess, ChangeEvent.of()) raises TypeError with the right form (Space.COILS), at once: it
-      raised KeyError or AttributeError, without telling why. A wrapper refuses it before its rule.
-    - client: ip_version (keyword-only, a property too), the IP version of the connection like ping -4/-6: None
-      (default, any), 4 (IPv4 only) or 6 (IPv6 only); a host of the other IP version is refused. New -4/-6 options
-      of mbtcp-client and mbtcp-rtu2tcp (connection to the server).
-    - server: a host given as an IP address of the other IP version than ipv6 is refused (ValueError by the
-      constructor, NetworkError by start() after a change of host or ipv6), like '127.0.0.1' or '0.0.0.0' with
-      ipv6=True: a clear message instead of "address family not supported" from bind(). mbtcp-server and
-      mbtcp-tcp2rtu: -6 with an IPv4 -H address is an argument error.
-    - server: dual_stack=True needs host '::' (or an IPv4-mapped address): with another host, like '::1' or
-      'localhost', it silently changed nothing (no IPv4 client can reach it), now a ValueError (NetworkError by
-      start() after a change). mbtcp-server and mbtcp-tcp2rtu: -6 --dual-stack without -H :: is an argument error.
-    - mbtcp-tcp2rtu: the byte count of 0x0F, 0x10 and 0x17 must match the quantity written (exception 0x03, never
-      written on the serial line): with a byte count larger than the data of the quantity, a slave that ends a frame
-      by the quantity would take the rest of the data for a hidden request to any slave, for any function.
-    - server, MemoryStore: a transaction that holds the lock of the store slow_transaction (1 s) or more is logged;
-      lock_timeout (default 0.5 s, below the timeout of most clients; None: no limit, the wait of 0.4.0a4) bounds the
-      wait of a client request for the lock, exception 0x06 (slave device busy) beyond, logged: a mapped function or a
-      check that blocks no longer makes the whole server mute without a trace. Server guide: never wait for a device in
-      a mapped function (poll it in a thread).
-    - server, MemoryStore: notify_queue_size, notify_queue_values, lock_timeout and slow_transaction are properties,
-      checked when set (TypeError or ValueError, nothing changed), like the settings of ModbusServer: a lock_timeout
-      over threading.TIMEOUT_MAX (or not a number) made every request of every client fail with exception 0x04, a
-      notify_queue_size of 0 made the queue of the threaded listeners unbounded. A negative lock_timeout is refused
-      (it was taken for 0).
-    - docs: a custom function opens its transactions with req.transaction(): req.store.transaction() and
-      req.store.app are the access of the application, never checked by the wrappers (server guide, SECURITY.md,
-      docstring of Request).
-    - release workflow: the job build only installs requirements/build.txt (build, hatchling, their dependencies and
-      pip, each pinned, --no-deps, pip check): the tests, twine and the dev tools run in a new job check, on a copy of
-      the files; the upload jobs check the SHA-256 of the files against the ones of the job build. tools/build_dist.sh:
-      -b (build only, without twine), -x (check the files already built). requirements/ci.txt includes build.txt.
-    - requirements/constraints.txt: the exact version of every transitive dependency of the dev and CI tools (the
-      packages of twine, pip-audit, mypy, flake8, pytest... that pip took at their latest release), with a cooldown
-      of 21 days; included by requirements/ci.txt (so the CI, the release workflow and the dev venv).
-      Generated by tools/update_constraints.sh (universal resolution of uv: Python 3.11 to 3.15, Linux, macOS,
-      Windows).
-    - CI: the tests on macOS run in their own workflow (tests-macos.yml), weekly and on demand, in one job: without a
-      macOS runner at GitHub, the workflow Tests of a push or a pull request failed without any error in the code.
-    - Dependabot: security updates only for the Python tools (open-pull-requests-limit: 0), the actions of the
-      workflows quarterly. The other new releases of the pinned tools (21 days old or more) are listed once a month
-      in one issue by the new workflow updates.yml (tools/check_updates.sh), updated by hand (HOWTO-pkg-devel.md).
-    - tools/check_updates.sh, tools/update_constraints.sh: PyPI only (no configuration file of pip, PIP_CONFIG_FILE
-      set to os.devnull, no index variable, uv --no-config): an index of the configuration (piwheels in the
-      /etc/pip.conf of Raspberry Pi OS) has no upload time for --uploaded-prior-to.
-    - mbtcp-client: --serial DEVICE sends the requests to a Modbus/RTU slave on a serial line (-u is its address,
-      -b/--parity/--stopbits/-e and the RS-485 options set the line), every command works the same way; needs
-      pyserial. mbtcp-rtu-scan prints this command too for the slave found. --echo skips the local echo of an
-      adapter (default: no echo, never detected): a copy of the request was always skipped as an echo, but it is the
-      response of 0x05 and 0x06, these writes ended in a timeout without an echo adapter.
-    - mbtcp-server: -p 0 listens on a free port chosen by the system, given by the "Listening on host:port" log.
-    - constants: the max quantities of a request (MAX_READ_BITS, MAX_READ_REGS, MAX_WRITE_BITS, MAX_WRITE_REGS,
-      MAX_WRITE_READ_REGS) and BROADCAST_FUNCTION_CODES, defined once for the client, the server and the tools (they
-      were repeated under other names, or as literal values).
-    - mbtcp-tcp2rtu, mbtcp-rtu2tcp, mbtcp-client: the logs are set up like mbtcp-server and mbtcp-rtu-scan (one
-      setup_logging() for the five tools), the level also set on the pyModbusTCP logger and on the logger of the tool
-      (mbtcp-server, mbtcp-tcp2rtu..., outside the pyModbusTCP hierarchy): -d applies to the messages of the tool too
-      when the logs are already configured (a tool run by an application or a test), they stayed at the level of the
-      root logger.
-    - server, read device identification: the stream levels are cumulative, as in the spec ("in addition to"):
-      READ_DEVICE_ID_REGULAR reads the objects 0x00 to 0x7F (not 0x03 to 0x7F only), READ_DEVICE_ID_EXTENDED 0x00 to
-      0xFF; a stream access from an unknown object restarts at object 0, as the spec says (not at the first object of
-      the category).
-    - mbtcp-rtu-scan: the device of the suggested mbtcp-tcp2rtu command is quoted for the shell when needed (a path
-      with spaces), so the command can be copied as it is.
-    - docstrings: no "\" line continuation in the parameters of ModbusServer, ModbusClient and DeviceIdentification
-      (help() showed runs of spaces); the shell example of the mbtcp-tcp2rtu module docstring shows its "\" again.
-    - one description of the library everywhere (pyproject.toml, __description__, README, docs): "A simple
-      Modbus/TCP client and server library for Python"; "Modbus" spelled the same in the header of __init__.py.
-    - python -m pyModbusTCP.tools without a command prints its usage and the error on stderr (status 2), like
-      argparse, no longer on stdout; --help stays on stdout.
-    - mbtcp-client, mbtcp-rtu2tcp: -t (the timeout of the TCP client) is checked with the other options, less than
-      3600 s like ModbusClient (the help says it), not up to 86400 s and refused only at the creation of the client.
-    - tools: one bound for the delays of the command line (-t, -i), less than 3600 s like the timeout of ModbusClient,
-      no longer up to 86400 s (a day, no sense for a Modbus timeout); --idle-timeout is at most 4 h (14400 s), the
-      end of frame delay -e at most 1 s.
-    - docs (README, index, quickstart): the library only needs the standard library, the serial tools need pyserial
-      (extra serial), not "no dependency" for the whole package.
-    - docs (port 502 without root): the capability on the three interpreters of the venv (python, python3,
-      python3.x: three files with --copies), not only python3: the mbtcp-* commands run the one of their first line,
-      python3.x when installed by venv/bin/pip, python by venv/bin/python -m pip.
-    - mbtcp-server, mbtcp-tcp2rtu: the default port is 502, the standard Modbus/TCP port, like the clients and
-      ModbusServer (was 5020). On Linux, a port below 1024 needs a privilege: -p 5020, or the capability of a
-      dedicated venv, never root. ModbusServer.start(): the NetworkError of a failed listen gives the address, the
-      reason and, for a privileged port, the way out ("can't listen on localhost port 502: Permission denied (a
-      port below 1024 needs a privilege on Linux...)"), not only "[Errno 13] Permission denied". The server
-      examples print it and exit with status 1, without a traceback.
-    - docs: mbtcp-client messages name -T/-B (the byte order option is -B since -b went), the memory of the queue of
-      the threaded listeners is about 15 MB at most (server guide, like SECURITY.md), the connect retries wait a
-      random time between half and all of the delay (client guide, docstring), comments of server/_transport.py.
-    - examples: every server example (but server_dynamic_port.py, without options) takes -6/--ipv6 and --dual-stack
-      (with -6 --host ::), like server_guard.py and mbtcp-server; a wrong combination of the options is an argument
-      error, never a traceback.
-    - utils: word_list_to_long() checks its words (0 to 65535: 0x10000 gave a value of more than 32 bits),
-      long_list_to_word() its values (32 or 64 bits, signed or not: 2**32 + 1 lost its upper bits, a negative value
-      is written in two's complement as before), decode_ieee() its int (unsigned 32 or 64 bits): ValueError, and
-      TypeError for a value that is not an int. encode_ieee(): ValueError instead of an undocumented OverflowError
-      for a float out of range, TypeError for a value that is not a number.
-    - tools/code_audit.sh: pip-audit now also checks every pin of requirements/ (constraints.txt included) and
-      docs/requirements.txt, for every Python release and system, not only the packages of the venv.
-    - tools/build_docs.sh: OUT_DIR (removed before the build) must be new, empty or an output of the script (its
-      marker file .pymodbustcp-docs, or the .buildinfo of Sphinx), never the project or one of its parents: -o docs,
-      -o . or -o ~ by mistake are refused before any step, instead of rm -rf.
-    - tools/build_docs.sh: Python 3.13 or later (Sphinx 9.2 needs it, like Read the Docs), was 3.12.
-    - constants: READ_DEVICE_ID_BASIC, READ_DEVICE_ID_REGULAR, READ_DEVICE_ID_EXTENDED, READ_DEVICE_ID_SPECIFIC (and
-      READ_DEVICE_ID_CODES), the Read Device ID codes of read_device_identification(read_code=...) instead of the
-      numbers 1 to 4.
-    - server: new Access enum (Access.READ, Access.WRITE), the access given to the check of the store wrappers (Guard
-      function, StoreWrapper.check()), like Space: ``access is Access.WRITE``. A str too, equal to its value: the rules
-      written with 'read' and 'write' still work (a function typed with Literal['read', 'write'] needs Access).
-    - server: ipv6=True is IPv6 only on every system, dual_stack=True (--dual-stack) for the IPv4 clients too
-      (breaking on Linux, security: '::' no longer opens the IPv4 interfaces by surprise).
-    - server: 0x2B with another MEI type, or without device_id, gets the exception 0x01 instead of 0x02 (breaking).
-    - mbtcp-tcp2rtu: a request of a standard function must have exactly the size of its fields (breaking), the
-      broadcasts are checked like a slave would, a read device identification response must have exactly its objects.
-    - mbtcp-rtu2tcp: the response of a standard function must be consistent with its request (security).
-    - server: allowed_hosts checked again at the start of a session, order of the threaded change events, a
-      BaseException in a threaded listener, the wildcard address on Python 3.12.0 to 3.12.3; ImportError with the
-      migration guide for DataBank and DataHandler; ClientInfo exported by pyModbusTCP.server.
-    - client: close() drops the replies not read yet (FIN instead of RST); mbtcp-rtu-scan: byte count of a response.
-    - logs: the count of a rate limited message is logged at the end of its interval, and at the stop.
-    - no thread left: the server and mbtcp-rtu2tcp go on (0x0A for a request of the gateway), logged with a rate limit.
-    - no file descriptor left: the server waits between two accept() and logs the error (no busy loop).
-    - constants: function codes 0x07, 0x0B, 0x0C, 0x11, 0x14 and 0x18; utils: valid_host() and IPv4-mapped
-      link-local addresses.
-    - Python 3.10 is not supported any more (breaking, requires-python >= 3.11), Python 3.15 declared (classifier) and
-      tested by the CI.
-    - tools: the serial port is opened in exclusive mode (breaking on Linux and macOS).
-    - mbtcp-client: with -i on a terminal, the table is refreshed in place with --frames and -d too, the frames of the
-      last request are below it (they were mixed with the tables, one after the other). A line wider than the
-      terminal (the table of registers on 80 columns) is cut, it shifted the screen.
-    - client, server: the frames are logged (DEBUG) on their own loggers, pyModbusTCP.client.frames and
-      pyModbusTCP.server.frames (new, the server didn't log them), children of pyModbusTCP.client and
-      pyModbusTCP.server: their level can be set apart.
-    - mbtcp-client: with --serial and -i, a serial port lost while running (USB adapter unplugged, "Input/output
-      error") is reopened, each read failed until Ctrl-C.
-    - tools: new option --frames (-x) to show the frames (of mbtcp-server and of the Modbus/TCP side of mbtcp-tcp2rtu
-      too), --debug (-d) gives the other debug messages only (-xd: both).
-    - mbtcp-client: an error is given with its cause ("connect error: [Errno 111] Connection refused"), and once with
-      -d (a modbus exception was decoded twice).
-    - tools: the frames of the serial line are in uppercase in the logs, like the ones of Modbus/TCP.
-    - tools/code_audit.sh: new check pyright, run by default (a second type checker, the one of Pylance in VS Code).
-    - gateways: they stop within about 5 s, whatever the timeout -t.
-    - gateways: the messages of a lost serial port (I/O error, failed reopen, reopened) and of a serial worker that
-      doesn't respond are logged with a rate limit (one per 10 s, with their count): a port lost for days filled the
-      log with a line per second.
-    - server: the arguments of subscribe(), Guard(), MemoryStore.map() and default_bit are checked at once (breaking).
-    - tools/server_fuzzing.py: exit status 1 if the server doesn't answer a valid request anymore, a hang included (it
-      was always 0); -n (number of frames), -s (seed, to replay a failure), -b (part of the invalid MBAP headers, 10% by
-      default, there was none); -v logs every frame (it changed nothing); the default port is 502, like
-      the other tools (it was 5020).
-    - server: a Ctrl-C in start() just after the start of the server thread left this thread running, on a closed socket:
-      it took a whole core, and stop() didn't stop it (only for a program that goes on after a KeyboardInterrupt).
-    - server: the function returned by subscribe() called twice removed another subscription of the same listener (with
-      the same options).
-    - mbtcp-tcp2rtu: a broadcast lost with the serial port (--allow-broadcast) is logged: its client can't know it, it
-      already has a normal response, and nothing told it (the documentation says that it is logged).
-    - examples: new option --frames (-x) to show the frames, off by default (server.py, server_device_id.py,
-      server_mailbox.py, client_debug.py), --debug (-d) gives the other debug messages only, like the tools;
-      client_debug.py showed the frames without any option.
-    - server: port, no_block, ipv6 and dual_stack are properties, checked when set (TypeError or ValueError, nothing
-      changed), like host: with 'localhost', server.port = 70000 made start() listen on the port 4464 (70000 modulo
-      65536) without any error.
+    - new in the breaking changes above: Python 3.11, ipv6=True without the IPv4 clients, the exceptions 0x03 and 0x01
+      of ModbusServer, the checks of utils.
+    - mbtcp-server, mbtcp-tcp2rtu: the default port is 502 (was 5020).
+    - tools: --debug (-d) no longer shows the frames, use --frames (-x).
+    - serial tools: the serial port is opened in exclusive mode, two tools can't share it.
+    - gateways: a standard request that doesn't have exactly the size of its fields is refused (exception 0x03).
+    - mbtcp-tcp2rtu: a write that waited more than --write-max-age (10 s) for the serial line is refused (exception
+      0x0A).
+    - ModbusServer: a request that waits more than lock_timeout (0.5 s) for the store gets the exception 0x06.
+    - ModbusServer: subscribe(), Guard(), map() and ReadOnly(spaces=...) check their arguments, a space is a Space
+      member (Space.COILS, not 'coils').
+    - ModbusServer: ctx.client.address of an IPv4 client of a dual stack server is an IPv4 address (security, check your
+      access rules).
+    - many fixes, some of them for the security of the server and of the gateways: 0.4.0a4 should not be used any more.
 
 0.4.0a4 2026-10-28 (pre-release, alpha)
 

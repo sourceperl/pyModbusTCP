@@ -372,8 +372,8 @@ Migrating from 0.3
 ------------------
 
 The client of 0.4.0 keeps the methods of 0.3.x and their order of arguments: a call with positional arguments, like
-``c.read_holding_registers(0, 10)``, works as before. These changes may need an update of your code (the full list is
-in the :doc:`changelog <../changelog>`):
+``c.read_holding_registers(0, 10)``, works as before. These changes may need an update of your code (the ones of the
+server and of the utils are in the :doc:`changelog <../changelog>`):
 
 .. list-table::
    :header-rows: 1
